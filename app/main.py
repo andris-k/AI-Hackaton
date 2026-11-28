@@ -5,10 +5,11 @@ import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config
+from app.db import db_session
 from app.logging_config import configure_logging, mask_path, start_request_context
 
 configure_logging()
@@ -41,7 +42,8 @@ _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _logger = logging.getLogger("app")
 _request_logger = logging.getLogger("app.request")
 _error_logger = logging.getLogger("app.error")
-_UNLOGGED_PREFIXES = ("/static/", "/uploads/", "/favicon.ico")
+# Health checks run every few seconds; logging them would drown real requests.
+_UNLOGGED_PREFIXES = ("/static/", "/uploads/", "/favicon.ico", "/healthz")
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _ERROR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />
 <title>Something went wrong</title><link rel="stylesheet" href="/static/app.css" /></head>
@@ -118,6 +120,19 @@ async def security_headers(request: Request, call_next):
         # Tell browsers to use HTTPS only. Requires the site to be served over HTTPS.
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz() -> JSONResponse:
+    """For container health checks and load balancers: 200 when the database
+    answers, 503 when it doesn't. Needs no login and shows no data."""
+    try:
+        with db_session() as connection:
+            connection.execute("SELECT 1").fetchone()
+    except Exception:
+        _error_logger.exception("Health check failed")
+        return JSONResponse({"status": "error"}, status_code=503)
+    return JSONResponse({"status": "ok"})
 
 
 @app.get("/favicon.ico", include_in_schema=False)

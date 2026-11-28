@@ -1,5 +1,7 @@
 # AI Hackaton
 
+[![CI](https://github.com/andris-k/AI-Hackaton/actions/workflows/ci.yml/badge.svg)](https://github.com/andris-k/AI-Hackaton/actions/workflows/ci.yml)
+
 A minimal FastAPI web project with SQLite-backed authentication.
 
 ## Architecture
@@ -93,6 +95,8 @@ sequenceDiagram
 ```bash
 pip install -r requirements.txt
 ```
+
+   For the tests, install `requirements-dev.txt` instead, and run them with `python -m pytest`.
 
 3. Start the development server:
 
@@ -254,6 +258,46 @@ Password reset by email needs `SMTP_HOST`, `SMTP_FROM` and `APP_BASE_URL`.
 Set `APP_BASE_URL` before printing labels in production, so the QR codes keep working if the site is reached under another address. Scanning labels with a phone camera needs the site on HTTPS (or `localhost`) for the in-browser scanner; the camera app works with any address the phone can reach.
 
 Back up the database file and the uploads folder: they hold all the data.
+
+### Docker
+
+Each merge to `master` that passes the tests publishes an image to GitHub Container Registry:
+
+* `ghcr.io/andris-k/ai-hackaton:latest`, the newest version
+* `ghcr.io/andris-k/ai-hackaton:sha-<commit>`, one per commit, to pin a version or roll back
+
+The image runs in production mode (`APP_ENV=production`) and keeps everything under `/data`: the database (`/data/app.db`) and uploaded images (`/data/uploads`). Mount a volume there, or the data is lost when the container is replaced:
+
+```bash
+docker run -d --name asset-registry -p 8000:8000 \
+  -v asset-registry-data:/data \
+  -e ADMIN_EMAIL=you@example.com \
+  -e ADMIN_PASSWORD='at least 12 characters' \
+  -e APP_BASE_URL=https://assets.example.com \
+  ghcr.io/andris-k/ai-hackaton:latest
+```
+
+Without `ADMIN_EMAIL` and `ADMIN_PASSWORD` nobody can approve new accounts. The other settings in the table above work the same way, as `-e` options. Serve it behind HTTPS; the container trusts the proxy's `X-Forwarded-*` headers.
+
+To update, pull the new image and replace the container; the volume keeps the data, and the database is migrated on start:
+
+```bash
+docker pull ghcr.io/andris-k/ai-hackaton:latest
+docker rm -f asset-registry   # then the same docker run as above
+```
+
+`/healthz` answers `{"status": "ok"}` while the database responds (503 otherwise); the image's health check uses it, and so can a host or load balancer. It needs no login and shows no data.
+
+## CI/CD
+
+`.github/workflows/ci.yml` runs on GitHub Actions:
+
+| When | What |
+|---|---|
+| Every push and pull request | Install `requirements-dev.txt`, check that every module compiles, run the tests, build the Docker image |
+| Push to `master` (a merged pull request) that passes | The same, then publish the image to `ghcr.io` as `latest` and `sha-<commit>` |
+
+A failing test stops the image from being built or published. Dependencies are pinned in `requirements.txt`, so CI, the image and local installs use the same versions; to upgrade one, change its version, run the tests and commit.
 
 ## Logging
 

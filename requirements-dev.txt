@@ -1,0 +1,3 @@
+# What the tests need on top of the app's requirements.
+-r requirements.txt
+pytest==9.2.0

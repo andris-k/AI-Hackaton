@@ -1,0 +1,21 @@
+# Only the app and its requirements go into the image.
+.git
+.github
+.venv
+.pytest_cache
+**/__pycache__
+**/*.pyc
+
+# Local data must never end up in an image.
+app.db
+app.db*
+*.db
+app/uploads
+
+tests
+docs
+scripts
+style-previews.html
+README.md
+Dockerfile
+.dockerignore

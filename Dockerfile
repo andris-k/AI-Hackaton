@@ -1,6 +1,6 @@
 # Asset Registry: production image.
 #
-# Everything the app stores (the SQLite database and uploaded images) lives
+# Everything the app stores (the SQLite databases and uploaded images) lives
 # under /data. Mount a volume there, or it is lost when the container is
 # replaced:
 #

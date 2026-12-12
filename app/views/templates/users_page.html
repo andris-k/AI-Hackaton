@@ -47,6 +47,19 @@
         </section>
         {% endif %}
 
+        {% if join_link %}
+        <section class="section-card">
+            <h3>Invite colleagues</h3>
+            <p style="margin: 0 0 8px; color: var(--muted);">Share this link with people in your organization. Their accounts still wait for your approval. Create a new link if this one got into the wrong hands.</p>
+            <div class="users-filter-row">
+                <div><input type="text" readonly value="{{ join_link }}" aria-label="Join link" onfocus="this.select()" /></div>
+                <form method="post" action="/users/join-link" onsubmit="return confirm('Create a new link? The old one stops working.');">
+                    <button type="submit">New link</button>
+                </form>
+            </div>
+        </section>
+        {% endif %}
+
         <section class="section-card">
             <form method="get" action="/users">
                 <div class="users-filter-row">
@@ -102,7 +115,7 @@
                 </table>
             </div>
             {% if is_admin %}
-            <p style="margin: 10px 0 0; color: var(--muted);">Administrators can approve accounts, see the audit log, and reopen closed inventory sessions. Accounts named in <code>ADMIN_EMAIL</code> / <code>ADMIN_EMAILS</code> are made administrators again at every start.</p>
+            <p style="margin: 10px 0 0; color: var(--muted);">Administrators can approve accounts, see the audit log, and reopen closed inventory sessions.{% if is_default_tenant %} Accounts named in <code>ADMIN_EMAIL</code> / <code>ADMIN_EMAILS</code> are made administrators again at every start, and manage the tenants.{% endif %}</p>
             {% endif %}
         </section>
     </section>

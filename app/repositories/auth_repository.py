@@ -14,6 +14,7 @@ from app.db import (
     delete_sessions_for_user,
     ensure_configured_admins,
     ensure_default_user,
+    expire_password_reset_tokens,
     get_password_reset_token,
     get_user_by_email,
     get_user_by_id,
@@ -29,9 +30,14 @@ from app.db import (
 )
 
 
-def initialize_auth_storage() -> None:
+def initialize_tenant_storage() -> None:
+    """Create or upgrade the active tenant's database."""
     initialize_database()
     initialize_audit_storage()
+
+
+def ensure_platform_accounts() -> None:
+    """The bootstrap and configured administrators, in the default tenant only."""
     ensure_default_user()
     ensure_configured_admins()
 
@@ -94,8 +100,12 @@ def delete_user_session(session_token: str) -> None:
     delete_session(session_token)
 
 
-def create_reset_token(user_id: int) -> tuple[str, str]:
-    return create_password_reset_token(user_id)
+def create_reset_token(user_id: int, hours: int = 1) -> tuple[str, str]:
+    return create_password_reset_token(user_id, hours)
+
+
+def expire_reset_tokens(user_id: int) -> None:
+    expire_password_reset_tokens(user_id)
 
 
 def find_reset_token(token: str) -> sqlite3.Row | None:

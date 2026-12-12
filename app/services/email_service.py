@@ -27,6 +27,22 @@ def send_password_reset_email(recipient: str, reset_path: str) -> bool:
     )
 
 
+def send_tenant_invitation(recipient: str, tenant_name: str, link_path: str, days: int) -> bool:
+    """Invite a new tenant's first administrator. Returns False when email is not
+    set up or sending fails; the link is then shown on the Tenants page."""
+    settings = config.smtp_settings()
+    if settings is None:
+        return False
+    return _send(
+        settings,
+        [recipient],
+        "Your organization in Asset Registry",
+        f"{tenant_name} now has its own asset register in Asset Registry, and you are its administrator.\n\n"
+        f"To choose your password and log in, open this link within {days} days:\n"
+        f"{config.app_base_url()}{link_path}\n",
+    )
+
+
 def send_new_account_notice(admin_emails: list[str], new_email: str) -> bool:
     """Tell administrators that an account is waiting for approval. Does nothing
     without SMTP and APP_BASE_URL; the Users page shows waiting accounts anyway."""

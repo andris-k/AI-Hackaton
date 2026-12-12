@@ -1,4 +1,13 @@
 <form method="post" action="/register">
+    {% if tenant_name %}
+    <input type="hidden" name="join_code" value="{{ join_code }}" />
+    {% else %}
+    <div class="field">
+        <label for="join_code">Join code</label>
+        <input id="join_code" name="join_code" type="text" value="{{ join_code }}" autocomplete="off" spellcheck="false" />
+        <p style="margin: 5px 0 0; color: var(--muted); font-size: 0.8rem;">Your organization's administrator can send you a join link, which fills this in.</p>
+    </div>
+    {% endif %}
     <div class="field">
         <label for="email">Email</label>
         <input id="email" name="email" type="email" value="{{ email }}" placeholder="name@example.com" required />

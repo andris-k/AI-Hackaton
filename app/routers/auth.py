@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from html import escape
 
-from fastapi import APIRouter, Cookie, Form, Query
+from fastapi import APIRouter, Cookie, Form, Query, Request
 from fastapi.responses import HTMLResponse
 
 from app import config
-from app.repositories import auth_repository
-from app.services import auth_service, email_service
+from app.services import auth_service, email_service, tenant_service
 from app.views.pages import (
     render_dashboard_page,
     render_forgot_password_page,
@@ -66,6 +65,7 @@ def dashboard(session_token: str | None = Cookie(default=None)) -> HTMLResponse:
 
 @router.get("/users", response_class=HTMLResponse)
 def users_page(
+    request: Request,
     session_token: str | None = Cookie(default=None),
     email: str = Query(default=""),
 ) -> HTMLResponse:
@@ -73,43 +73,50 @@ def users_page(
     if user is None:
         return render_login_page("Please log in to access the users page.")
 
-    return _users_page(user, email)
+    return _users_page(request, user, email)
 
 
-def _users_page(user: object, email_filter: str = "", message: str | None = None, message_kind: str = "info") -> HTMLResponse:
+def _users_page(
+    request: Request, user: object, email_filter: str = "", message: str | None = None, message_kind: str = "info"
+) -> HTMLResponse:
+    is_admin = auth_service.is_admin(user["email"])
+    base_url = config.app_base_url() or str(request.base_url).rstrip("/")
     return render_users_page(
         user["email"],
         auth_service.list_users(email_filter),
         email_filter,
         current_user_id=int(user["id"]),
-        is_admin=auth_service.is_admin(user["email"]),
+        is_admin=is_admin,
+        join_link=f"{base_url}/join/{tenant_service.join_code()}" if is_admin else None,
         message=message,
         message_kind=message_kind,
     )
 
 
-def _admin_action(session_token: str | None, action) -> HTMLResponse:
+def _admin_action(request: Request, session_token: str | None, action) -> HTMLResponse:
     """Run an admin-only action on the Users page and show the result there."""
     user = auth_service.current_user(session_token)
     if user is None:
         return render_login_page("Please log in to access the users page.")
     if not auth_service.is_admin(user["email"]):
-        return _users_page(user, message="Only administrators can do that.", message_kind="error")
+        return _users_page(request, user, message="Only administrators can do that.", message_kind="error")
     error, success = action(user)
-    return _users_page(user, message=error or success, message_kind="error" if error else "success")
+    return _users_page(request, user, message=error or success, message_kind="error" if error else "success")
 
 
 @router.post("/users/{user_id}/approve", response_class=HTMLResponse)
-def approve_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+def approve_user(user_id: int, request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
     return _admin_action(
+        request,
         session_token,
         lambda admin: (auth_service.approve_account(admin, user_id), "Account approved. The user can now log in."),
     )
 
 
 @router.post("/users/{user_id}/reject", response_class=HTMLResponse)
-def reject_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+def reject_user(user_id: int, request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
     return _admin_action(
+        request,
         session_token,
         lambda admin: (auth_service.reject_account(user_id), "Account rejected and deleted."),
     )
@@ -118,16 +125,27 @@ def reject_user(user_id: int, session_token: str | None = Cookie(default=None)) 
 @router.post("/users/{user_id}/admin", response_class=HTMLResponse)
 def set_user_admin(
     user_id: int,
+    request: Request,
     session_token: str | None = Cookie(default=None),
     make_admin: str = Form(default=""),
 ) -> HTMLResponse:
     grant = make_admin in {"1", "true", "on", "yes"}
     return _admin_action(
+        request,
         session_token,
         lambda admin: (
             auth_service.set_admin_rights(admin, user_id, grant),
             "Administrator rights given." if grant else "Administrator rights removed.",
         ),
+    )
+
+
+@router.post("/users/join-link", response_class=HTMLResponse)
+def renew_join_link(request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+    return _admin_action(
+        request,
+        session_token,
+        lambda admin: (tenant_service.renew_join_link(), "New join link created. The old one no longer works."),
     )
 
 
@@ -149,11 +167,28 @@ def register_page() -> HTMLResponse:
     return render_register_page()
 
 
+@router.get("/join/{join_code}", response_class=HTMLResponse)
+def join_page(join_code: str) -> HTMLResponse:
+    """The registration form of one tenant, from the link its administrator shared."""
+    tenant = auth_service.tenant_to_join(join_code)
+    if tenant is None:
+        return render_register_page("That join link is not valid. Ask your administrator for a new one.")
+    return render_register_page(join_code=join_code, tenant_name=tenant.name)
+
+
 @router.post("/register", response_class=HTMLResponse)
-def register(email: str = Form(...), password: str = Form(...), confirm_password: str = Form(...)) -> HTMLResponse:
-    user, session_token, error = auth_service.register_user(email, password, confirm_password)
+def register(
+    email: str = Form(...),
+    password: str = Form(...),
+    confirm_password: str = Form(...),
+    join_code: str = Form(default=""),
+) -> HTMLResponse:
+    user, session_token, error = auth_service.register_user(email, password, confirm_password, join_code)
     if error:
-        return render_register_page(error, email=email)
+        tenant = auth_service.tenant_to_join(join_code)
+        return render_register_page(
+            error, email=email, join_code=join_code if tenant else "", tenant_name=tenant.name if tenant else ""
+        )
     if session_token is None:
         return render_login_page(
             notice="Your account has been created and is waiting for an administrator's approval. "
@@ -225,8 +260,7 @@ def forgot_password(email: str = Form(...)) -> HTMLResponse:
 
 @router.get("/reset-password/{token}", response_class=HTMLResponse)
 def reset_password_page(token: str) -> HTMLResponse:
-    reset_token = auth_repository.find_reset_token(token)
-    if reset_token is None:
+    if not auth_service.is_reset_token_valid(token):
         return render_page(
             "AI Hackaton Reset Password",
             "Reset link expired",
@@ -263,7 +297,7 @@ def reset_password(
 
     if user["status"] != "active":
         return render_login_page(notice="Password updated. " + auth_service.PENDING_LOGIN_MESSAGE, email=user["email"])
-    session_token = auth_service.create_session_for_user(user["id"])
+    session_token = auth_service.login_after_reset(token, user)
     response = set_session_cookie(
         render_dashboard_page(user["email"], session_token, message="Password updated successfully."),
         session_token,

@@ -5,12 +5,14 @@ import sqlite3
 from app.db import (
     INVENTORY_SESSION_STATUSES,
     KEEP_LOCATION,
+    KEEP_PERSON,
     adjust_inventory_count,
     create_inventory_session,
     delete_inventory_session,
     get_inventory_session_by_id,
     list_fixed_assets_for_inventory_session,
     list_active_sessions_for_asset,
+    list_inventory_session_person_names,
     list_inventory_sessions,
     list_linked_fixed_asset_ids_for_inventory_session,
     list_linked_fixed_assets_for_inventory_session,
@@ -43,6 +45,10 @@ def list_sessions(
     )
 
 
+def list_person_names() -> list[str]:
+    return list_inventory_session_person_names()
+
+
 def get_session_by_id(session_id: str) -> sqlite3.Row | None:
     return get_inventory_session_by_id(session_id)
 
@@ -50,7 +56,7 @@ def get_session_by_id(session_id: str) -> sqlite3.Row | None:
 def create_session(
     date_from: str,
     date_to: str,
-    responsible_person: str,
+    responsible_person_id: str,
     linked_assets: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (),
     created_by_user_id: int | None = None,
     notes: str = "",
@@ -59,7 +65,7 @@ def create_session(
     return create_inventory_session(
         date_from=date_from,
         date_to=date_to,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id,
         linked_assets=linked_assets,
         created_by_user_id=created_by_user_id,
         notes=notes,
@@ -72,7 +78,6 @@ def update_session(
     date_from: str,
     date_to: str,
     status: str,
-    responsible_person: str,
     # None keeps the session's assets and counts (Start, Complete, Cancel, details);
     # a list replaces them. An empty default here once removed every asset.
     linked_assets: list[tuple[str, int]] | tuple[tuple[str, int], ...] | None = None,
@@ -81,19 +86,20 @@ def update_session(
     cancellation_reason: str = "",
     actor_user_id: int | None = None,
     location_id: str | None | object = KEEP_LOCATION,
+    responsible_person_id: str | object = KEEP_PERSON,
 ) -> sqlite3.Row | None:
     return update_inventory_session(
         session_id=session_id,
         date_from=date_from,
         date_to=date_to,
         status=status,
-        responsible_person=responsible_person,
         linked_assets=linked_assets,
         notes=notes,
         completion_reason=completion_reason,
         cancellation_reason=cancellation_reason,
         actor_user_id=actor_user_id,
         location_id=location_id,
+        responsible_person_id=responsible_person_id,
     )
 
 

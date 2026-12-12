@@ -42,12 +42,12 @@ def session() -> dict:
     monitor = _asset("Monitor", 1, 100.0, room_b)
     cabinet = _asset("Cabinet", 1, 50.0, room_b)
     session_id = str(db.create_inventory_session(
-        date_from="2026-12-01", date_to="2026-12-31", responsible_person="Jane", location_id=room_a,
+        date_from="2026-12-01", date_to="2026-12-31", responsible_person_id=person_id("Jane"), location_id=room_a,
         created_by_user_id=user["id"],
     )["id"])
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status="Active",
-        responsible_person="Jane", linked_assets=[(chair, 3), (desk, 0), (lamp, 0)], actor_user_id=user["id"],
+        responsible_person_id=person_id("Jane"), linked_assets=[(chair, 3), (desk, 0), (lamp, 0)], actor_user_id=user["id"],
     )
     db.adjust_inventory_count(session_id, desk, None, quantity=0, keep_zero=True)
     db.set_active_location(session_id, room_b, user["id"])
@@ -57,7 +57,7 @@ def session() -> dict:
                                       {"session_id": session_id, "asset_id": asset_id, "delta": delta, "location": "Room B"})
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status="Completed",
-        responsible_person="Jane", completion_reason="Yearly count", actor_user_id=user["id"],
+        responsible_person_id=person_id("Jane"), completion_reason="Yearly count", actor_user_id=user["id"],
     )
     return {"id": session_id, "room_a": room_a, "room_b": room_b}
 

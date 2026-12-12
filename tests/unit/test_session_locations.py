@@ -40,7 +40,7 @@ def _asset(name: str = "Office chair", quantity: int = 5, location_id: str | Non
 
 def _session(location_id: str | None = None, linked: list[tuple[str, int]] | None = None, status: str = "Active") -> str:
     session_id = str(db.create_inventory_session(
-        date_from="2026-12-01", date_to="2026-12-31", responsible_person="Jane", location_id=location_id,
+        date_from="2026-12-01", date_to="2026-12-31", responsible_person_id=person_id("Jane"), location_id=location_id,
     )["id"])
     if status != "New":
         _save(session_id, status, linked)
@@ -50,7 +50,7 @@ def _session(location_id: str | None = None, linked: list[tuple[str, int]] | Non
 def _save(session_id: str, status: str = "Active", linked: list[tuple[str, int]] | None = None) -> None:
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status=status,
-        responsible_person="Jane", linked_assets=linked,
+        responsible_person_id=person_id("Jane"), linked_assets=linked,
     )
 
 

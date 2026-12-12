@@ -3,7 +3,7 @@
         <div class="page-header">
             <div>
                 <h2>Responsible persons</h2>
-                <p class="page-context">The people fixed assets are assigned to. Every fixed asset has one.</p>
+                <p class="page-context">The people responsible for fixed assets and inventory sessions. Every asset and session has one.</p>
             </div>
             <div class="page-actions">
                 <a href="/fixed-assets">← Fixed assets</a>
@@ -29,6 +29,7 @@
                         <tr>
                             <th>Name</th>
                             <th class="numeric-cell" style="width: 120px;">Assets</th>
+                            <th class="numeric-cell" style="width: 120px;">Sessions</th>
                             <th class="action-cell" style="width: 160px;"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -37,6 +38,7 @@
                         <tr>
                             <td><strong>{{ person.name }}</strong></td>
                             <td class="numeric-cell"><a href="{{ person.assets_href }}">{{ person.assets_count }}</a></td>
+                            <td class="numeric-cell"><a href="{{ person.sessions_href }}">{{ person.sessions_count }}</a></td>
                             <td class="action-cell">
                                 <a href="/responsible-persons/{{ person.id }}/edit">Edit</a>
                                 <form method="post" action="/responsible-persons/{{ person.id }}/delete" onsubmit="return confirm('Delete this responsible person?');">
@@ -45,7 +47,7 @@
                             </td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="3" style="padding: 28px 12px; text-align: center; color: var(--muted);">No responsible persons yet. Add the first one above.</td></tr>
+                        <tr><td colspan="4" style="padding: 28px 12px; text-align: center; color: var(--muted);">No responsible persons yet. Add the first one above.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

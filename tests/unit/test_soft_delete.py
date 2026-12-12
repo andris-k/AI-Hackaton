@@ -76,7 +76,7 @@ def test_completed_session_keeps_deleted_asset():
     session = db.create_inventory_session(
         date_from="2026-01-01",
         date_to="2026-01-31",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=[(asset["id"], 2)],
     )
     db.delete_fixed_asset(asset["id"])
@@ -88,7 +88,7 @@ def test_completed_session_keeps_deleted_asset():
             date_from="2026-01-01",
             date_to="2026-01-31",
             status=status,
-            responsible_person="Jane",
+            responsible_person_id=person_id("Jane"),
             linked_assets=db.list_linked_fixed_assets_for_inventory_session(session["id"]),
         )
 
@@ -107,7 +107,7 @@ def test_deleted_asset_cannot_be_newly_linked():
     session = db.create_inventory_session(
         date_from="2026-01-01",
         date_to="2026-01-31",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=[(asset["id"], 1)],
     )
 
@@ -128,7 +128,7 @@ def test_category_used_only_by_deleted_assets_can_be_deleted():
     session = db.create_inventory_session(
         date_from="2026-01-01",
         date_to="2026-01-31",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=[(asset["id"], 1)],
     )
     db.delete_fixed_asset(asset["id"])

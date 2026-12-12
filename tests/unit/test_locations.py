@@ -47,7 +47,7 @@ def _session(location_id: str | None = None) -> str:
         db.create_inventory_session(
             date_from="2026-01-01",
             date_to="2026-01-31",
-            responsible_person="Jane",
+            responsible_person_id=person_id("Jane"),
             location_id=location_id,
         )["id"]
     )
@@ -59,7 +59,7 @@ def _save_session(session_id: str, **kwargs) -> None:
         date_from="2026-01-01",
         date_to="2026-01-31",
         status="New",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         **kwargs,
     )
 

@@ -143,8 +143,8 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/inventory-sessions/id/{session_id}/active-location` (POST) - change the location where counts are recorded; each change is kept in the session's location history
 * `/locations` - location management page
 * `/locations/{location_id}/edit` - location edit page
-* `/responsible-persons` - responsible persons management page: add, delete, and how many assets each has
-* `/responsible-persons/{person_id}/edit` - rename a responsible person, on all their assets too
+* `/responsible-persons` - responsible persons management page: add, delete, and how many assets and inventory sessions each has
+* `/responsible-persons/{person_id}/edit` - rename a responsible person, on all their assets and sessions too
 * `/logout` - clear the active session
 
 Fixed assets page supports paging query parameters:
@@ -203,12 +203,12 @@ The project includes `FixedAssetCategory` with these properties:
 
 ## ResponsiblePerson entity
 
-The people fixed assets are assigned to:
+The people responsible for fixed assets and inventory sessions:
 
 * `Id` - GUID
 * `Name` - Text (max 100), unique ignoring case
 
-A person can't be deleted while fixed assets are assigned to them. When an older database is opened, people are created from the names already on its assets. An inventory session's responsible person is still free text.
+A person can't be deleted while they have fixed assets or a New or Active inventory session. When an older database is opened, people are created from the names already on its assets and sessions.
 
 Default login credentials are created automatically for local testing:
 

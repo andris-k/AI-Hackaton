@@ -361,8 +361,13 @@ def _location_choices(current_id: object = None, current_name: object = None) ->
     return choices
 
 
-def _person_choices() -> list[dict[str, str]]:
-    return [{"id": str(row["id"]), "name": str(row["name"])} for row in responsible_persons_repository.list_all()]
+def _person_choices(current_id: object = None, current_name: object = None) -> list[dict[str, str]]:
+    """Responsible persons for a dropdown. A closed session may keep a person who
+    was deleted later, so that one is added if not in the list."""
+    choices = [{"id": str(row["id"]), "name": str(row["name"])} for row in responsible_persons_repository.list_all()]
+    if current_id and all(choice["id"] != str(current_id) for choice in choices):
+        choices.append({"id": str(current_id), "name": f"{current_name or 'Unknown'} (deleted)"})
+    return choices
 
 
 def render_fixed_assets_page(
@@ -848,6 +853,8 @@ def render_responsible_persons_page(
                 "id": str(person["id"]),
                 "name": str(person["name"]),
                 "assets_count": int(person["assets_count"]),
+                "sessions_count": int(person["sessions_count"]),
+                "sessions_href": f"/inventory-sessions?{urlencode({'responsible_person': str(person['name'])})}",
                 "assets_href": f"/fixed-assets?{urlencode({'responsible_person': str(person['name'])})}",
             }
             for person in responsible_persons_repository.list_with_usage()
@@ -942,6 +949,12 @@ def render_inventory_sessions_page(
         filters=filters,
         summary=summary,
         locations=locations or [],
+        person_filter_options=sorted(
+            {person["name"] for person in _person_choices()}
+            | set(sessions_repository.list_person_names())
+            | ({filters["responsible_person"]} if filters.get("responsible_person") else set()),
+            key=str.casefold,
+        ),
     )
     return render_page(
         "AI Hackaton Inventory Sessions",
@@ -973,6 +986,7 @@ def render_add_inventory_session_page(
         fixed_assets=fixed_assets,
         linked_asset_rows=linked_asset_rows,
         locations=locations or [],
+        persons=_person_choices(),
     )
     return render_page(
         "AI Hackaton New Inventory Session",
@@ -1083,6 +1097,7 @@ def render_inventory_session_count_page(
         tabs=workspace.tabs(counts),
         selected_tab=selected_tab if selected_tab in {key for key, _ in workspace.TABS} else workspace.default_tab(counts),
         locations=locations or [],
+        persons=_person_choices(inv_session["responsible_person_id"], inv_session["responsible_person"]),
         recent=workspace.recent_counts(session_id),
         location_history=session_locations(session_id)["location_history"],
         details_open=details_open,
@@ -1147,6 +1162,7 @@ def render_edit_inventory_session_page(
     content = _render_template(
         "inventory_session_edit_page.html",
         locations=locations or [],
+        persons=_person_choices(inv_session["responsible_person_id"], inv_session["responsible_person"]),
         location_history=session_locations(str(inv_session["id"]))["location_history"],
         **_history(current_email, "inventory_session", str(inv_session["id"])),
         current_email=current_email,

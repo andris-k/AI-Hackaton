@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as repo
 from app.repositories import locations_repository as locations_repo
+from app.repositories import responsible_persons_repository as persons_repo
 from app.logging_config import audit
 from app.services import auth_service
 from app.services import counting_workspace_service as workspace
@@ -129,6 +130,15 @@ def _render_edit_page(
         error=error,
         prefill=prefill,
     )
+
+
+def _person_error(person_id: str, inv_session: object | None = None) -> str | None:
+    """For a chosen responsible person who doesn't exist. A session may keep the
+    one it has, even if that person was deleted later."""
+    person_id = person_id.strip()
+    if inv_session is not None and person_id == inv_session["responsible_person_id"]:
+        return None
+    return None if persons_repo.get_by_id(person_id) else "Selected responsible person does not exist."
 
 
 def _build_filters(
@@ -398,7 +408,7 @@ def add_inventory_session(
     session_token: str | None = Cookie(default=None),
     date_from: str = Form(...),
     date_to: str = Form(...),
-    responsible_person: str = Form(...),
+    responsible_person_id: str = Form(default=""),
     notes: str = Form(default=""),
     location_id: str = Form(default=""),
     fixed_asset_ids: list[str] = Form(default=[]),
@@ -411,8 +421,8 @@ def add_inventory_session(
     error = svc.validate_create_form(
         date_from=date_from,
         date_to=date_to,
-        responsible_person=responsible_person,
-    )
+        responsible_person_id=responsible_person_id,
+    ) or _person_error(responsible_person_id)
     linked_assets, linked_assets_error = svc.parse_linked_assets(
         fixed_asset_ids=fixed_asset_ids,
         fixed_asset_quantities=fixed_asset_quantities,
@@ -435,7 +445,7 @@ def add_inventory_session(
             prefill={
                 "date_from": date_from,
                 "date_to": date_to,
-                "responsible_person": responsible_person,
+                "responsible_person_id": responsible_person_id,
                 "notes": notes,
                 "location_id": location_id,
             },
@@ -447,7 +457,7 @@ def add_inventory_session(
     session = repo.create_session(
         date_from=date_from,
         date_to=date_to,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id.strip(),
         linked_assets=linked_assets,
         created_by_user_id=int(user["id"]),
         notes=notes,
@@ -458,7 +468,7 @@ def add_inventory_session(
         session_id=session["id"],
         date_from=date_from,
         date_to=date_to,
-        responsible_person=responsible_person,
+        responsible_person=session["responsible_person"],
         location=locations_repo.get_by_id(session_location_id)["name"] if session_location_id else None,
         linked_assets=len(linked_assets),
     )
@@ -588,7 +598,6 @@ def reopen_inventory_session(
         date_from=str(inv_session["date_from"]),
         date_to=str(inv_session["date_to"]),
         status="Active",
-        responsible_person=str(inv_session["responsible_person"]),
         notes=str(inv_session["notes"] or ""),
         completion_reason=str(inv_session["completion_reason"] or ""),
         cancellation_reason=str(inv_session["cancellation_reason"] or ""),
@@ -893,7 +902,7 @@ def save_session_details(
     session_token: str | None = Cookie(default=None),
     date_from: str = Form(...),
     date_to: str = Form(...),
-    responsible_person: str = Form(...),
+    responsible_person_id: str = Form(default=""),
     notes: str = Form(default=""),
 ) -> Response:
     """Dates, responsible person and notes, from the workspace's Session details panel."""
@@ -909,8 +918,8 @@ def save_session_details(
             user_email=str(user["email"]), session_id=session_id, message="Terminal sessions are read-only."
         )
     error = svc.validate_session_form(
-        date_from=date_from, date_to=date_to, status=status, responsible_person=responsible_person
-    )
+        date_from=date_from, date_to=date_to, status=status, responsible_person_id=responsible_person_id
+    ) or _person_error(responsible_person_id, inv_session)
     if error:
         return render_inventory_session_count_page(
             current_email=str(user["email"]),
@@ -920,12 +929,12 @@ def save_session_details(
             message=error,
             message_kind="error",
         )
-    repo.update_session(
+    updated = repo.update_session(
         session_id=session_id,
         date_from=date_from,
         date_to=date_to,
         status=status,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id.strip(),
         notes=notes,
         completion_reason=str(inv_session["completion_reason"] or ""),
         cancellation_reason=str(inv_session["cancellation_reason"] or ""),
@@ -937,7 +946,7 @@ def save_session_details(
         changes={
             key: [inv_session[key], value]
             for key, value in (("date_from", date_from), ("date_to", date_to),
-                               ("responsible_person", responsible_person.strip()), ("notes", notes.strip()))
+                               ("responsible_person", updated["responsible_person"]), ("notes", notes.strip()))
             if (inv_session[key] or "") != value
         },
     )
@@ -1033,7 +1042,7 @@ def edit_inventory_session(
     date_from: str = Form(...),
     date_to: str = Form(...),
     status: str = Form(default=""),
-    responsible_person: str = Form(...),
+    responsible_person_id: str = Form(default=""),
     notes: str = Form(default=""),
     completion_reason: str = Form(default=""),
     cancellation_reason: str = Form(default=""),
@@ -1081,8 +1090,8 @@ def edit_inventory_session(
         date_from=date_from,
         date_to=date_to,
         status=target_status,
-        responsible_person=responsible_person,
-    )
+        responsible_person_id=responsible_person_id,
+    ) or _person_error(responsible_person_id, inv_session)
     linked_assets, linked_assets_error = svc.parse_linked_assets(
         fixed_asset_ids=fixed_asset_ids,
         fixed_asset_quantities=fixed_asset_quantities,
@@ -1109,7 +1118,7 @@ def edit_inventory_session(
                 "date_from": date_from,
                 "date_to": date_to,
                 "status": target_status,
-                "responsible_person": responsible_person,
+                "responsible_person_id": responsible_person_id,
                 "notes": notes,
                 "completion_reason": completion_reason,
                 "cancellation_reason": cancellation_reason,
@@ -1124,7 +1133,7 @@ def edit_inventory_session(
         date_from=date_from,
         date_to=date_to,
         status=target_status,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id.strip(),
         linked_assets=linked_assets,
         notes=notes,
         completion_reason=completion_reason,
@@ -1188,7 +1197,6 @@ def start_inventory_session(
         date_from=str(inv_session["date_from"]),
         date_to=str(inv_session["date_to"]),
         status="Active",
-        responsible_person=str(inv_session["responsible_person"]),
         notes=str(inv_session["notes"] or ""),
         completion_reason=str(inv_session["completion_reason"] or ""),
         cancellation_reason=str(inv_session["cancellation_reason"] or ""),
@@ -1245,7 +1253,6 @@ def complete_inventory_session(
         date_from=str(inv_session["date_from"]),
         date_to=str(inv_session["date_to"]),
         status="Completed",
-        responsible_person=str(inv_session["responsible_person"]),
         notes=str(inv_session["notes"] or ""),
         completion_reason=completion_reason,
         cancellation_reason=str(inv_session["cancellation_reason"] or ""),
@@ -1297,7 +1304,6 @@ def cancel_inventory_session(
         date_from=str(inv_session["date_from"]),
         date_to=str(inv_session["date_to"]),
         status="Cancelled",
-        responsible_person=str(inv_session["responsible_person"]),
         notes=str(inv_session["notes"] or ""),
         completion_reason=str(inv_session["completion_reason"] or ""),
         cancellation_reason=cancellation_reason,

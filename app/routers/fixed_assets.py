@@ -227,6 +227,7 @@ def fixed_asset_label_pdf(
 @router.get("/fixed-assets/id/{fixed_asset_id}", response_class=HTMLResponse)
 def fixed_asset_details_page(
     fixed_asset_id: str,
+    request: Request,
     session_token: str | None = Cookie(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -289,6 +290,7 @@ def fixed_asset_details_page(
         page=page,
         page_size=page_size,
         filters=filters,
+        base_url=_public_base_url(request),
         count_sessions=count_sessions,
         message=message,
         message_kind=message_kind,

@@ -44,6 +44,12 @@ def labels_filename(today: date | None = None) -> str:
     return f"asset-labels-{(today or date.today()).isoformat()}.pdf"
 
 
+def qr_svg(data: str) -> str:
+    """The label's QR code as inline SVG, for showing the label on a page."""
+    qr = segno.make(data, error="m", mask=QR_MASK)
+    return qr.svg_inline(border=2, omitsize=True, dark="#000", light="#fff")
+
+
 def _draw_qr(pdf: FPDF, data: str, x: float, y: float, size: float) -> None:
     """Draw the QR code as filled squares, so it stays sharp at any print size."""
     # A fixed mask skips trying all eight, which is most of the encoding time.

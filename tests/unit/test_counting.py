@@ -13,6 +13,7 @@ import segno
 from app import db
 from app.services import asset_labels_service as labels
 from app.services.inventory_sessions_service import count_message, is_stale, parse_asset_code
+from app.views import pages
 
 
 @pytest.fixture(autouse=True)
@@ -272,3 +273,29 @@ def test_labels_pdf_has_one_page_per_21_labels():
 
 def test_labels_pdf_without_assets():
     assert labels.build_labels_pdf([], "http://localhost").startswith(b"%PDF")
+
+
+def _details_html(asset_id: str) -> str:
+    return pages.render_fixed_asset_details_page(
+        "user@example.com",
+        db.get_fixed_asset_by_id(asset_id),
+        page=1,
+        page_size=20,
+        filters={},
+        base_url="https://assets.example.com",
+    ).body.decode()
+
+
+def test_details_page_shows_the_same_qr_code_as_the_printed_label(category_id):
+    asset_id = _asset(category_id)
+    html = _details_html(asset_id)
+
+    assert labels.qr_svg(f"https://assets.example.com/fixed-assets/id/{asset_id}") in html
+    assert f"/fixed-assets/id/{asset_id}/label.pdf" in html
+
+
+def test_details_page_of_a_deleted_asset_has_no_label(category_id):
+    asset_id = _asset(category_id)
+    db.delete_fixed_asset(asset_id)
+
+    assert "asset-label" not in _details_html(asset_id)

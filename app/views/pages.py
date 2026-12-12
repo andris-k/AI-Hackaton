@@ -6,10 +6,12 @@ from urllib.parse import urlencode
 
 from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 
 from app import config
 from app.repositories import audit_repository
 from app.repositories import auth_repository
+from app.services import asset_labels_service as labels_svc
 from app.services import audit_view_service as audit_view
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repository
@@ -469,6 +471,7 @@ def render_fixed_asset_details_page(
     page: int,
     page_size: int,
     filters: dict[str, object],
+    base_url: str,
     count_sessions: list[object] | None = None,
     message: str | None = None,
     message_kind: str = "info",
@@ -507,6 +510,8 @@ def render_fixed_asset_details_page(
         filters=filters,
         delete_action=f"/fixed-assets/id/{fixed_asset['id']}/delete",
         label_href=f"/fixed-assets/id/{fixed_asset['id']}/label.pdf",
+        label_qr=Markup(labels_svc.qr_svg(labels_svc.asset_url(base_url, str(fixed_asset["id"])))),
+        label_short_id=labels_svc.short_id(str(fixed_asset["id"])),
         count_sessions=[
             {
                 "id": str(row["id"]),

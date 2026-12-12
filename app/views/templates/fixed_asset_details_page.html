@@ -8,7 +8,6 @@
             <div class="page-actions">
                 <a href="{{ back_href }}">← Fixed assets</a>
                 {% if not fixed_asset.deleted_at %}
-                <a href="{{ label_href }}">Print QR label</a>
                 <a class="primary" href="{{ edit_href }}">Edit fixed asset</a>
                 {% endif %}
             </div>
@@ -46,62 +45,57 @@
         </style>
         {% endif %}
 
-        <div class="summary-grid">
-            <article class="summary-card">
-                <p>Category</p>
-                <strong>{{ fixed_asset.category }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Quantity</p>
-                <strong>{{ fixed_asset.quantity }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Initial value</p>
-                <strong>{{ fixed_asset.initial_value }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Responsible person</p>
-                <strong>{{ fixed_asset.responsible_person }}</strong>
-            </article>
-        </div>
+        {% if fixed_asset.image_url or not fixed_asset.deleted_at %}
+        <div class="asset-visuals">
+            {% if fixed_asset.image_url %}
+            <a class="asset-photo" href="{{ fixed_asset.image_url }}" target="_blank" rel="noopener" title="Open full size">
+                <img src="{{ fixed_asset.image_url }}" alt="{{ fixed_asset.name }}" />
+            </a>
+            {% elif not fixed_asset.deleted_at %}
+            <div class="asset-photo-empty"><span>No image · <a href="{{ edit_href }}">Add one</a></span></div>
+            {% endif %}
 
-        <div class="detail-layout">
+            {% if not fixed_asset.deleted_at %}
             <section class="section-card">
-                <h3>Asset details</h3>
-                <dl class="detail-grid">
-                    <dt>Id</dt>
-                    <dd class="mono">{{ fixed_asset.id }}</dd>
-                    <dt>Name</dt>
-                    <dd>{{ fixed_asset.name }}</dd>
-                    <dt>Category</dt>
-                    <dd>{{ fixed_asset.category }}</dd>
-                    <dt>Location</dt>
-                    <dd>{{ fixed_asset.location or "—" }}</dd>
-                    <dt>Quantity</dt>
-                    <dd>{{ fixed_asset.quantity }}</dd>
-                    <dt>Initial value</dt>
-                    <dd>{{ fixed_asset.initial_value }}</dd>
-                    <dt>Responsible person</dt>
-                    <dd>{{ fixed_asset.responsible_person }}</dd>
-                    <dt>Registration date</dt>
-                    <dd>{{ fixed_asset.registration_date }}</dd>
-                </dl>
-            </section>
-
-            <section class="section-card">
-                <h3>Image</h3>
-                {% if fixed_asset.image_url %}
-                <div class="asset-image">
-                    <a href="{{ fixed_asset.image_url }}" target="_blank" rel="noopener">
-                        <img src="{{ fixed_asset.image_url }}" alt="{{ fixed_asset.name }} image" />
-                    </a>
-                    <a href="{{ fixed_asset.image_url }}" target="_blank" rel="noopener">Open full size</a>
+                <div class="asset-label-head">
+                    <h3>QR label</h3>
+                    <a href="{{ label_href }}">Print (PDF)</a>
                 </div>
-                {% else %}
-                <div class="image-placeholder">No image uploaded</div>
-                {% endif %}
+                <div class="asset-label">
+                    <div class="asset-label-qr" role="img" aria-label="QR code that opens this asset's page">{{ label_qr }}</div>
+                    <div class="asset-label-text">
+                        <strong>{{ fixed_asset.name }}</strong>
+                        <span>{{ fixed_asset.category }}</span>
+                        {% if fixed_asset.location %}<span>{{ fixed_asset.location }}</span>{% endif %}
+                        <strong class="mono">{{ label_short_id }}</strong>
+                    </div>
+                </div>
             </section>
+            {% endif %}
         </div>
+        {% endif %}
+
+        <section class="section-card asset-details">
+            <h3>Asset details</h3>
+            <dl class="detail-grid">
+                <dt>Id</dt>
+                <dd class="mono">{{ fixed_asset.id }}</dd>
+                <dt>Name</dt>
+                <dd>{{ fixed_asset.name }}</dd>
+                <dt>Category</dt>
+                <dd>{{ fixed_asset.category }}</dd>
+                <dt>Location</dt>
+                <dd>{{ fixed_asset.location or "—" }}</dd>
+                <dt>Quantity</dt>
+                <dd>{{ fixed_asset.quantity }}</dd>
+                <dt>Initial value</dt>
+                <dd>{{ fixed_asset.initial_value }}</dd>
+                <dt>Responsible person</dt>
+                <dd>{{ fixed_asset.responsible_person }}</dd>
+                <dt>Registration date</dt>
+                <dd>{{ fixed_asset.registration_date }}</dd>
+            </dl>
+        </section>
 
         {% include "audit_history_section.html" %}
 

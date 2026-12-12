@@ -157,6 +157,18 @@ def test_recent_counts_read_the_audit_log():
     assert lines == ["Switched to Room B", "Desk: not found at Room A", "Chair: +1 at Room A"]
 
 
+def test_count_response_brings_the_recent_counts_up_to_date(rooms):
+    from app.routers import inventory_sessions as router
+
+    chair = _asset("Chair", 2, rooms[0])
+    session_id = _active_session(rooms[0], [(chair, 0)])
+    assert "Nothing counted yet" in _page(session_id)
+
+    audit_repository.record_event("inventory_session.count_changed", "anna@example.com", None,
+                                  {"session_id": session_id, "name": "Chair", "delta": 1, "location": "Room A"})
+    assert "Chair: +1 at Room A" in router._workspace_payload(session_id, chair)["recent_html"]
+
+
 def test_status_changes_through_the_repository_keep_assets(rooms):
     """The Start, Complete and Cancel routes call the repository without assets."""
     from app.repositories import inventory_sessions_repository as repo

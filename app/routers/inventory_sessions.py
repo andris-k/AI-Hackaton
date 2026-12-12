@@ -29,6 +29,7 @@ from app.views.pages import (
     render_inventory_session_details_page,
     render_inventory_sessions_page,
     render_login_page,
+    render_recent_counts,
     session_locations,
 )
 
@@ -696,6 +697,7 @@ def _workspace_payload(session_id: str, asset_id: str | None) -> dict[str, objec
     return {
         "row_html": render_count_row(row, session_id) if row else None,
         "summary": workspace.summary(rows),
+        "recent_html": render_recent_counts(session_id),
     }
 
 

@@ -80,13 +80,7 @@
     <div class="workspace-extra">
         <details class="section-card">
             <summary>Recent counts</summary>
-            {% if recent %}
-            <ul class="workspace-recent">
-                {% for item in recent %}<li><span>{{ item.what }}</span><span class="workspace-side-note">{{ item.who }}</span></li>{% endfor %}
-            </ul>
-            {% else %}
-            <p class="workspace-side-note">Nothing counted yet.</p>
-            {% endif %}
+            <div id="recent-counts">{% include "inventory_recent_counts.html" %}</div>
         </details>
 
         <details class="section-card"{% if details_open %} open{% endif %}>
@@ -217,6 +211,7 @@
                 const row = document.getElementById("asset-" + data.asset_id);
                 if (row) row.remove();
             }
+            if (data.recent_html) document.getElementById("recent-counts").innerHTML = data.recent_html;
             applySummary(data.summary);
             applyTab();
             showToast(data.message, data.kind, data.undo);

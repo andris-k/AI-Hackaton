@@ -4,4 +4,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .vscode/
-app.db
+# Local data: the database, its backups and uploaded images.
+app.db*
+app/uploads/

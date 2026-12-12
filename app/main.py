@@ -24,6 +24,7 @@ from app.routers.inventory_sessions import router as inventory_sessions_router
 from app.routers.locations import router as locations_router
 from app.repositories import audit_repository  # noqa: E402
 from app.services import auth_service
+from app.static_assets import stylesheet_url  # noqa: E402
 
 _IS_PRODUCTION = config.is_production()
 
@@ -46,7 +47,7 @@ _error_logger = logging.getLogger("app.error")
 _UNLOGGED_PREFIXES = ("/static/", "/uploads/", "/favicon.ico", "/healthz")
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _ERROR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />
-<title>Something went wrong</title><link rel="stylesheet" href="/static/app.css" /></head>
+<title>Something went wrong</title><link rel="stylesheet" href="{stylesheet_url}" /></head>
 <body><main class="auth-main"><div class="auth-card"><h1>Something went wrong</h1>
 <p class="subtitle">The error has been logged. Please try again, or go back to the <a href="/">start page</a>.</p>
 <p class="mono">Reference: {request_id}</p></div></main></body></html>"""
@@ -90,7 +91,7 @@ async def request_logging(request: Request, call_next):
         _error_logger.exception(
             "Unhandled error", extra={"method": request.method, "path": mask_path(path)}
         )
-        response = HTMLResponse(_ERROR_PAGE.format(request_id=request_id), status_code=500)
+        response = HTMLResponse(_ERROR_PAGE.format(request_id=request_id, stylesheet_url=stylesheet_url()), status_code=500)
 
     response.headers["X-Request-ID"] = request_id
     if not path.startswith(_UNLOGGED_PREFIXES):

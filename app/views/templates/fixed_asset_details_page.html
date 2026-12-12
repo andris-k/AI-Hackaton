@@ -16,7 +16,7 @@
         {% if fixed_asset.deleted_at %}
         <div class="overview-top" style="margin-bottom: 16px;">
             <span class="badge badge-deleted">Deleted</span>
-            <div class="read-only-banner">This fixed asset was deleted on {{ fixed_asset.deleted_at }}. It is kept read-only for inventory session history.</div>
+            <div class="read-only-banner">This fixed asset was deleted on {{ fixed_asset.deleted_at | short_time }}. It is kept read-only for inventory session history.</div>
         </div>
         {% endif %}
 
@@ -97,7 +97,7 @@
             </dl>
         </section>
 
-        {% include "audit_history_section.html" %}
+        {% with history_collapsed = true %}{% include "audit_history_section.html" %}{% endwith %}
 
         {% if not fixed_asset.deleted_at %}
         <div class="danger-zone">

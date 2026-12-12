@@ -1,0 +1,55 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>Responsible persons</h2>
+                <p class="page-context">The people fixed assets are assigned to. Every fixed asset has one.</p>
+            </div>
+            <div class="page-actions">
+                <a href="/fixed-assets">← Fixed assets</a>
+            </div>
+        </div>
+
+        <section class="section-card">
+            <h3>Add responsible person</h3>
+            <form method="post" action="/responsible-persons" class="users-filter-row">
+                <div>
+                    <label for="person_name">Name</label>
+                    <input id="person_name" name="name" type="text" maxlength="100" required />
+                </div>
+                <button type="submit">Add person</button>
+            </form>
+        </section>
+
+        <section class="section-card">
+            <h3>Existing responsible persons <span class="filter-count">{{ persons | length }}</span></h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th class="numeric-cell" style="width: 120px;">Assets</th>
+                            <th class="action-cell" style="width: 160px;"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for person in persons %}
+                        <tr>
+                            <td><strong>{{ person.name }}</strong></td>
+                            <td class="numeric-cell"><a href="{{ person.assets_href }}">{{ person.assets_count }}</a></td>
+                            <td class="action-cell">
+                                <a href="/responsible-persons/{{ person.id }}/edit">Edit</a>
+                                <form method="post" action="/responsible-persons/{{ person.id }}/delete" onsubmit="return confirm('Delete this responsible person?');">
+                                    <button type="submit">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" style="padding: 28px 12px; text-align: center; color: var(--muted);">No responsible persons yet. Add the first one above.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </section>
+</div>

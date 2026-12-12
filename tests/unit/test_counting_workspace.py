@@ -7,6 +7,7 @@ import pytest
 from app import db
 from app.repositories import audit_repository
 from app.services import counting_workspace_service as workspace
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +26,7 @@ def _asset(name: str, quantity: int = 2, location_id: str | None = None, categor
     category_id = db.create_fixed_asset_category(category)["id"]
     return str(db.create_fixed_asset(
         name=name, category_id=category_id, quantity=quantity, initial_value=10.0,
-        responsible_person="Jane", registration_date="2026-01-01", location_id=location_id,
+        responsible_person_id=person_id("Jane"), registration_date="2026-01-01", location_id=location_id,
     )["id"])
 
 

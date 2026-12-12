@@ -31,6 +31,7 @@
             <p>{{ imported.asset_ids | length }} fixed assets were added{% if filename %} from <strong>{{ filename }}</strong>{% endif %}.</p>
             {% if imported.created_categories %}<p class="import-new">New categories: {{ imported.created_categories | join(", ") }}</p>{% endif %}
             {% if imported.created_locations %}<p class="import-new">New locations: {{ imported.created_locations | join(", ") }}</p>{% endif %}
+            {% if imported.created_persons %}<p class="import-new">New responsible persons: {{ imported.created_persons | join(", ") }}</p>{% endif %}
             <div class="button-row" style="margin-top: 12px;">
                 <a class="primary" href="/fixed-assets">View fixed assets</a>
                 <a href="/fixed-assets/import">Import another file</a>
@@ -44,10 +45,11 @@
                 <article class="summary-card"><p>Assets in file</p><strong>{{ preview.rows | length }}</strong></article>
                 <article class="summary-card"><p>Rows with errors</p><strong {% if preview.error_count %}style="color: var(--danger);"{% endif %}>{{ preview.error_count }}</strong></article>
                 <article class="summary-card"><p>Rows with warnings</p><strong>{{ preview.warning_count }}</strong></article>
-                <article class="summary-card"><p>New categories / locations</p><strong>{{ preview.new_categories | length }} / {{ preview.new_locations | length }}</strong></article>
+                <article class="summary-card"><p>New categories / locations / persons</p><strong>{{ preview.new_categories | length }} / {{ preview.new_locations | length }} / {{ preview.new_persons | length }}</strong></article>
             </div>
             {% if preview.new_categories %}<p class="import-new">These categories don't exist yet and will be created: <strong>{{ preview.new_categories | join(", ") }}</strong></p>{% endif %}
             {% if preview.new_locations %}<p class="import-new">These locations don't exist yet and will be created: <strong>{{ preview.new_locations | join(", ") }}</strong></p>{% endif %}
+            {% if preview.new_persons %}<p class="import-new">These responsible persons don't exist yet and will be created: <strong>{{ preview.new_persons | join(", ") }}</strong></p>{% endif %}
             {% if preview.ignored_columns %}<p class="import-new" style="color: var(--muted);">Ignored columns: {{ preview.ignored_columns | join(", ") }}</p>{% endif %}
 
             {% if not preview.rows %}
@@ -142,7 +144,7 @@
                         <li><code>name</code>: up to 100 characters</li>
                         <li><code>category</code>: matched by name; a new one is created if it doesn't exist</li>
                         <li><code>initial_value</code>: a number such as <code>1249.00</code> or <code>1 249,00</code></li>
-                        <li><code>responsible_person</code>: up to 100 characters</li>
+                        <li><code>responsible_person</code>: a name, up to 100 characters; new names are added to the responsible persons</li>
                         <li><code>registration_date</code>: <code>2026-01-31</code> or <code>31.01.2026</code></li>
                     </ul>
                 </div>

@@ -10,6 +10,7 @@ from app import db
 from app.repositories import audit_repository
 from app.repositories import reporting_repository as reports
 from app.services import dashboard_service as svc
+from tests.helpers import person_id
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def _asset(category: str, name: str, quantity: int, value: float, *, location_id
     category_id = db.create_fixed_asset_category(category)["id"]  # returns the existing one if the name is taken
     return str(db.create_fixed_asset(
         name=name, category_id=category_id, quantity=quantity, initial_value=value,
-        responsible_person="Jane", registration_date=registered, location_id=location_id,
+        responsible_person_id=person_id("Jane"), registration_date=registered, location_id=location_id,
     )["id"])
 
 
@@ -65,7 +66,7 @@ def test_session_progress_compares_with_expected_quantity(temp_database):
     session_id = _session("Active", [(laptop, 3), (chair, 4)])
     # Expected quantities were saved at start; a later edit doesn't change the result.
     db.update_fixed_asset(fixed_asset_id=chair, name="Chair", category_id=db.get_fixed_asset_by_id(chair)["category_id"],
-                          quantity=4, initial_value=10.0, responsible_person="Jane", registration_date="2026-03-10")
+                          quantity=4, initial_value=10.0, responsible_person_id=person_id("Jane"), registration_date="2026-03-10")
 
     (row,) = reports.sessions_with_progress("Active")
     progress = svc.session_progress(row)

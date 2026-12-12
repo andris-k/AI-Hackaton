@@ -12,6 +12,7 @@ AREAS: dict[str, str] = {
     "asset": "Fixed assets",
     "category": "Categories",
     "location": "Locations",
+    "responsible_person": "Responsible persons",
     "inventory_session": "Inventory sessions",
 }
 
@@ -38,6 +39,9 @@ EVENT_LABELS: dict[str, str] = {
     "location.created": "Location created",
     "location.renamed": "Location renamed",
     "location.deleted": "Location deleted",
+    "responsible_person.created": "Responsible person created",
+    "responsible_person.renamed": "Responsible person renamed",
+    "responsible_person.deleted": "Responsible person deleted",
     "inventory_session.created": "Session created",
     "inventory_session.updated": "Session saved",
     "inventory_session.started": "Session started",
@@ -53,10 +57,10 @@ EVENT_LABELS: dict[str, str] = {
     "inventory_session.location_changed": "Active location changed",
 }
 
-_DANGER = {"auth.account_rejected", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted", "inventory_session.cancelled",
-           "inventory_session.deleted"}
-_SUCCESS = {"auth.account_approved", "asset.created", "asset.imported", "category.created", "location.created", "inventory_session.created", "inventory_session.completed",
-            "auth.registered"}
+_DANGER = {"auth.account_rejected", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted",
+           "responsible_person.deleted", "inventory_session.cancelled", "inventory_session.deleted"}
+_SUCCESS = {"auth.account_approved", "asset.created", "asset.imported", "category.created", "location.created",
+            "responsible_person.created", "inventory_session.created", "inventory_session.completed", "auth.registered"}
 _WARNING = {"inventory_session.reopened", "auth.admin_granted", "auth.admin_revoked", "auth.password_reset_requested", "auth.password_reset_completed"}
 
 _FIELD_LABELS = {
@@ -78,7 +82,7 @@ _FIELD_LABELS = {
     "date_to": "Date to",
 }
 # Shown elsewhere in the row (as the item or link), so left out of the details column.
-_HIDDEN_FIELDS = {"asset_id", "category_id", "location_id", "session_id", "user_id", "name"}
+_HIDDEN_FIELDS = {"asset_id", "category_id", "location_id", "responsible_person_id", "session_id", "user_id", "name"}
 
 
 def is_admin(email: str | None) -> bool:
@@ -170,6 +174,9 @@ def _item(row: Any, fields: dict[str, Any], labels: dict[str, str]) -> tuple[str
     if entity_type == "location":
         name = fields.get("name") or (fields.get("changes", {}).get("name") or [None, None])[-1]
         return name or f"Location {entity_id[:8]}", None if deleted else f"/locations/{entity_id}/edit"
+    if entity_type == "responsible_person":
+        name = fields.get("name") or (fields.get("changes", {}).get("name") or [None, None])[-1]
+        return name or f"Person {entity_id[:8]}", None if deleted else f"/responsible-persons/{entity_id}/edit"
     if entity_type == "inventory_session":
         label = labels.get(entity_id)
         if label is None and fields.get("date_from"):

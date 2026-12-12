@@ -14,6 +14,7 @@ _ENTITY_KEYS = {
     "asset": ("asset", "asset_id"),
     "category": ("category", "category_id"),
     "location": ("location", "location_id"),
+    "responsible_person": ("responsible_person", "responsible_person_id"),
     "inventory_session": ("inventory_session", "session_id"),
     "auth": ("user", "user_id"),
 }

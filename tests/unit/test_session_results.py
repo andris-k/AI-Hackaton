@@ -11,6 +11,7 @@ from app import db
 from app.repositories import audit_repository
 from app.services import inventory_report_service as report
 from app.services import session_results_service as results
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +25,7 @@ def _asset(name: str, quantity: int, value: float, location_id: str | None) -> s
     category_id = db.create_fixed_asset_category("Furniture")["id"]
     return str(db.create_fixed_asset(
         name=name, category_id=category_id, quantity=quantity, initial_value=value,
-        responsible_person="Jane", registration_date="2026-01-01", location_id=location_id,
+        responsible_person_id=person_id("Jane"), registration_date="2026-01-01", location_id=location_id,
     )["id"])
 
 

@@ -156,6 +156,22 @@ def initialize_database() -> None:
         )
         connection.execute(
             """
+            CREATE TABLE IF NOT EXISTS responsible_persons (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL CHECK (length(name) <= 100),
+                deleted_at TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_responsible_persons_active_name
+            ON responsible_persons(lower(name))
+            WHERE deleted_at IS NULL
+            """
+        )
+        connection.execute(
+            """
             CREATE TABLE IF NOT EXISTS fixed_assets (
                 id TEXT PRIMARY KEY,
                 category_id TEXT NOT NULL,
@@ -168,6 +184,7 @@ def initialize_database() -> None:
                 image_path TEXT,
                 deleted_at TEXT,
                 location_id TEXT REFERENCES locations(id),
+                responsible_person_id TEXT REFERENCES responsible_persons(id),
                 FOREIGN KEY (category_id) REFERENCES fixed_asset_categories(id)
             )
             """
@@ -194,6 +211,11 @@ def initialize_database() -> None:
             connection.execute(
                 "ALTER TABLE fixed_assets ADD COLUMN location_id TEXT REFERENCES locations(id)"
             )
+        if "responsible_person_id" not in columns:
+            connection.execute(
+                "ALTER TABLE fixed_assets ADD COLUMN responsible_person_id TEXT REFERENCES responsible_persons(id)"
+            )
+        _link_responsible_persons(connection)
 
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_fixed_assets_category_id ON fixed_assets(category_id)"
@@ -203,6 +225,9 @@ def initialize_database() -> None:
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_fixed_assets_location_id ON fixed_assets(location_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fixed_assets_responsible_person_id ON fixed_assets(responsible_person_id)"
         )
 
         connection.execute(
@@ -365,6 +390,52 @@ def _migrate_fixed_asset_categories_for_soft_delete(connection: sqlite3.Connecti
         raise
     finally:
         connection.execute("PRAGMA foreign_keys = ON")
+
+
+def _person_key(name: str) -> str:
+    """Names that differ only in case or spacing are the same person. Compared
+    in Python because SQLite's lower() only handles ASCII ("JĀNIS", "Jānis")."""
+    return " ".join(name.split()).casefold()
+
+
+def _link_responsible_persons(connection: sqlite3.Connection) -> None:
+    """Link assets that only have a responsible person's name to a person.
+
+    Older databases kept the name as free text. People are created from those
+    names; spellings that differ only in case or spacing become one person, with
+    the most used spelling, and the name on the assets follows it. A deleted
+    asset is linked only if its person exists, so people who are only on deleted
+    assets don't fill the list; it keeps its name either way.
+    """
+    unlinked = connection.execute(
+        """
+        SELECT responsible_person AS name, deleted_at IS NOT NULL AS deleted, COUNT(1) AS total
+        FROM fixed_assets
+        WHERE responsible_person_id IS NULL AND trim(responsible_person) <> ''
+        GROUP BY responsible_person, deleted_at IS NOT NULL
+        ORDER BY deleted, total DESC, name
+        """
+    ).fetchall()
+    if not unlinked:
+        return
+    persons = {
+        _person_key(row["name"]): (row["id"], row["name"])
+        for row in connection.execute("SELECT id, name FROM responsible_persons WHERE deleted_at IS NULL").fetchall()
+    }
+    for row in unlinked:
+        key = _person_key(row["name"])
+        if key not in persons:
+            if row["deleted"] or not key:
+                continue
+            persons[key] = (str(uuid.uuid4()), " ".join(row["name"].split()))
+            connection.execute("INSERT INTO responsible_persons (id, name) VALUES (?, ?)", persons[key])
+        connection.execute(
+            """
+            UPDATE fixed_assets SET responsible_person_id = ?, responsible_person = ?
+            WHERE responsible_person_id IS NULL AND responsible_person = ? AND (deleted_at IS NOT NULL) = ?
+            """,
+            (*persons[key], row["name"], row["deleted"]),
+        )
 
 
 def _create_session_location_tables(connection: sqlite3.Connection) -> None:
@@ -1116,12 +1187,130 @@ def _require_active_location(connection: sqlite3.Connection, location_id: str | 
         raise ValueError("Location not found.")
 
 
+# ---------------------------------------------------------------------------
+# Responsible persons
+# ---------------------------------------------------------------------------
+
+_PERSON_NAME_EXISTS = "A responsible person with this name already exists."
+
+
+def _responsible_person_name_taken(
+    connection: sqlite3.Connection, name: str, exclude_id: str | None = None
+) -> bool:
+    key = _person_key(name)
+    return any(
+        row["id"] != exclude_id and _person_key(row["name"]) == key
+        for row in connection.execute("SELECT id, name FROM responsible_persons WHERE deleted_at IS NULL")
+    )
+
+
+def list_responsible_persons() -> list[sqlite3.Row]:
+    with db_session() as connection:
+        return connection.execute(
+            "SELECT id, name FROM responsible_persons WHERE deleted_at IS NULL ORDER BY name ASC"
+        ).fetchall()
+
+
+def list_responsible_persons_with_usage() -> list[sqlite3.Row]:
+    with db_session() as connection:
+        return connection.execute(
+            """
+            SELECT
+                responsible_persons.id,
+                responsible_persons.name,
+                COUNT(fixed_assets.id) AS assets_count
+            FROM responsible_persons
+            LEFT JOIN fixed_assets
+                ON fixed_assets.responsible_person_id = responsible_persons.id
+               AND fixed_assets.deleted_at IS NULL
+            WHERE responsible_persons.deleted_at IS NULL
+            GROUP BY responsible_persons.id, responsible_persons.name
+            ORDER BY responsible_persons.name ASC
+            """
+        ).fetchall()
+
+
+def get_responsible_person_by_id(person_id: str) -> sqlite3.Row | None:
+    with db_session() as connection:
+        return connection.execute(
+            "SELECT id, name FROM responsible_persons WHERE id = ? AND deleted_at IS NULL",
+            (person_id,),
+        ).fetchone()
+
+
+def create_responsible_person(name: str) -> sqlite3.Row:
+    """Create a responsible person. Raises ValueError if the name is already used."""
+    normalized_name = " ".join(name.split())
+    person_id = str(uuid.uuid4())
+    with db_session() as connection:
+        if _responsible_person_name_taken(connection, normalized_name):
+            raise ValueError(_PERSON_NAME_EXISTS)
+        connection.execute(
+            "INSERT INTO responsible_persons (id, name) VALUES (?, ?)",
+            (person_id, normalized_name),
+        )
+        return connection.execute(
+            "SELECT id, name FROM responsible_persons WHERE id = ?", (person_id,)
+        ).fetchone()
+
+
+def update_responsible_person(person_id: str, name: str) -> sqlite3.Row | None:
+    """Rename a person, also on their assets. Returns None if the person does not
+    exist; raises ValueError if another person already uses the name."""
+    normalized_name = " ".join(name.split())
+    with db_session() as connection:
+        existing = connection.execute(
+            "SELECT id FROM responsible_persons WHERE id = ? AND deleted_at IS NULL", (person_id,)
+        ).fetchone()
+        if existing is None:
+            return None
+        if _responsible_person_name_taken(connection, normalized_name, exclude_id=person_id):
+            raise ValueError(_PERSON_NAME_EXISTS)
+        connection.execute(
+            "UPDATE responsible_persons SET name = ? WHERE id = ?", (normalized_name, person_id)
+        )
+        connection.execute(
+            "UPDATE fixed_assets SET responsible_person = ? WHERE responsible_person_id = ?",
+            (normalized_name, person_id),
+        )
+        return connection.execute(
+            "SELECT id, name FROM responsible_persons WHERE id = ?", (person_id,)
+        ).fetchone()
+
+
+def delete_responsible_person(person_id: str) -> bool:
+    """Logically delete a person. Refused while fixed assets that are not deleted
+    are assigned to them. Deleted assets keep showing the name."""
+    with db_session() as connection:
+        in_use = connection.execute(
+            "SELECT 1 FROM fixed_assets WHERE responsible_person_id = ? AND deleted_at IS NULL",
+            (person_id,),
+        ).fetchone()
+        if in_use is not None:
+            return False
+        cursor = connection.execute(
+            "UPDATE responsible_persons SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+            (_utc_now_text(), person_id),
+        )
+        return cursor.rowcount > 0
+
+
+def _require_responsible_person(connection: sqlite3.Connection, person_id: str) -> str:
+    """The person's name, which assets keep a copy of."""
+    row = connection.execute(
+        "SELECT name FROM responsible_persons WHERE id = ? AND deleted_at IS NULL", (person_id,)
+    ).fetchone()
+    if row is None:
+        raise ValueError("Responsible person not found.")
+    return str(row["name"])
+
+
 def create_fixed_asset(
     name: str,
     category_id: str,
     quantity: int,
     initial_value: float,
-    responsible_person: str,
+    responsible_person_id: str,
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
@@ -1135,6 +1324,7 @@ def create_fixed_asset(
         ).fetchone()
         if category is None:
             raise ValueError("Category not found.")
+        person_name = _require_responsible_person(connection, responsible_person_id)
 
         connection.execute(
             """
@@ -1146,10 +1336,11 @@ def create_fixed_asset(
                 quantity,
                 initial_value,
                 responsible_person,
+                responsible_person_id,
                 registration_date,
                 image_path,
                 location_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 fixed_asset_id,
@@ -1158,7 +1349,8 @@ def create_fixed_asset(
                 category["name"],
                 quantity,
                 initial_value,
-                responsible_person,
+                person_name,
+                responsible_person_id,
                 registration_date,
                 image_path,
                 location_id,
@@ -1173,6 +1365,7 @@ def create_fixed_asset(
                 fixed_assets.quantity,
                 fixed_assets.initial_value,
                 fixed_assets.responsible_person,
+                fixed_assets.responsible_person_id,
                 fixed_assets.registration_date,
                 fixed_assets.category_id,
                 fixed_assets.image_path,
@@ -1200,6 +1393,7 @@ def get_fixed_asset_by_id(fixed_asset_id: str) -> sqlite3.Row | None:
                 fixed_assets.quantity,
                 fixed_assets.initial_value,
                 fixed_assets.responsible_person,
+                fixed_assets.responsible_person_id,
                 fixed_assets.registration_date,
                 fixed_assets.category_id,
                 fixed_assets.image_path,
@@ -1222,7 +1416,7 @@ def update_fixed_asset(
     category_id: str,
     quantity: int,
     initial_value: float,
-    responsible_person: str,
+    responsible_person_id: str,
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
@@ -1241,6 +1435,7 @@ def update_fixed_asset(
         ).fetchone()
         if category is None:
             raise ValueError("Category not found.")
+        person_name = _require_responsible_person(connection, responsible_person_id)
 
         connection.execute(
             """
@@ -1252,6 +1447,7 @@ def update_fixed_asset(
                 quantity = ?,
                 initial_value = ?,
                 responsible_person = ?,
+                responsible_person_id = ?,
                 registration_date = ?,
                 image_path = ?,
                 location_id = ?
@@ -1263,7 +1459,8 @@ def update_fixed_asset(
                 category["name"],
                 quantity,
                 initial_value,
-                responsible_person,
+                person_name,
+                responsible_person_id,
                 registration_date,
                 image_path,
                 location_id,
@@ -1279,6 +1476,7 @@ def update_fixed_asset(
                 fixed_assets.quantity,
                 fixed_assets.initial_value,
                 fixed_assets.responsible_person,
+                fixed_assets.responsible_person_id,
                 fixed_assets.registration_date,
                 fixed_assets.category_id,
                 fixed_assets.image_path,
@@ -1367,8 +1565,8 @@ def _fixed_assets_filter_clause(filters: dict[str, Any] | None = None) -> tuple[
         params.append(filters["location_id"])
 
     if filters.get("responsible_person"):
-        conditions.append("lower(fixed_assets.responsible_person) LIKE lower(?)")
-        params.append(f"%{filters['responsible_person']}%")
+        conditions.append("lower(fixed_assets.responsible_person) = lower(?)")
+        params.append(filters["responsible_person"])
 
     if filters.get("initial_value_from"):
         conditions.append("fixed_assets.initial_value >= ?")
@@ -1423,6 +1621,7 @@ def list_fixed_assets(
                     fixed_assets.quantity,
                     fixed_assets.initial_value,
                     fixed_assets.responsible_person,
+                    fixed_assets.responsible_person_id,
                     fixed_assets.registration_date,
                     fixed_assets.category_id,
                     fixed_assets.image_path,
@@ -1450,6 +1649,7 @@ def list_fixed_assets(
                 fixed_assets.quantity,
                 fixed_assets.initial_value,
                 fixed_assets.responsible_person,
+                fixed_assets.responsible_person_id,
                 fixed_assets.registration_date,
                 fixed_assets.category_id,
                 fixed_assets.image_path,
@@ -1766,6 +1966,7 @@ def list_fixed_assets_for_inventory_session(session_id: str) -> list[sqlite3.Row
                 COALESCE(fixed_asset_categories.name, fixed_assets.category) AS category,
                 fixed_assets.initial_value,
                 fixed_assets.responsible_person,
+                fixed_assets.responsible_person_id,
                 fixed_assets.registration_date,
                 fixed_assets.category_id,
                 COALESCE(
@@ -2043,9 +2244,10 @@ def import_fixed_assets(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Insert many assets in one transaction: all of them or, on any error, none.
 
     Each row has ``name``, ``category``, ``location`` (may be empty), ``quantity``,
-    ``initial_value``, ``responsible_person`` and ``registration_date``. Categories
-    and locations are matched by name, ignoring case, and created when missing.
-    Returns the new asset ids and the names of the categories and locations created.
+    ``initial_value``, ``responsible_person`` and ``registration_date``. Categories,
+    locations and responsible persons are matched by name, ignoring case, and
+    created when missing. Returns the new asset ids and the names of the
+    categories, locations and persons created.
     """
     with db_session() as connection:
         category_ids = {
@@ -2059,7 +2261,14 @@ def import_fixed_assets(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             for row in connection.execute("SELECT id, name FROM locations WHERE deleted_at IS NULL").fetchall()
         }
         created_categories: list[str] = []
+        persons = {
+            _person_key(row["name"]): (str(row["id"]), str(row["name"]))
+            for row in connection.execute(
+                "SELECT id, name FROM responsible_persons WHERE deleted_at IS NULL"
+            ).fetchall()
+        }
         created_locations: list[str] = []
+        created_persons: list[str] = []
         asset_ids: list[str] = []
 
         for row in rows:
@@ -2086,14 +2295,24 @@ def import_fixed_assets(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                     created_locations.append(location_name)
                 location_id = location_ids[location_key]
 
+            person_name = " ".join(str(row["responsible_person"]).split())
+            person_key = _person_key(person_name)
+            if person_key not in persons:
+                persons[person_key] = (str(uuid.uuid4()), person_name)
+                connection.execute(
+                    "INSERT INTO responsible_persons (id, name) VALUES (?, ?)", persons[person_key]
+                )
+                created_persons.append(person_name)
+            person_id, person_name = persons[person_key]
+
             asset_id = str(uuid.uuid4())
             connection.execute(
                 """
                 INSERT INTO fixed_assets (
                     id, category_id, name, category, quantity, initial_value,
-                    responsible_person, registration_date, location_id
+                    responsible_person, responsible_person_id, registration_date, location_id
                 )
-                SELECT ?, ?, ?, name, ?, ?, ?, ?, ?
+                SELECT ?, ?, ?, name, ?, ?, ?, ?, ?, ?
                 FROM fixed_asset_categories WHERE id = ?
                 """,
                 (
@@ -2102,7 +2321,8 @@ def import_fixed_assets(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                     str(row["name"]).strip(),
                     int(row["quantity"]),
                     float(row["initial_value"]),
-                    str(row["responsible_person"]).strip(),
+                    person_name,
+                    person_id,
                     str(row["registration_date"]),
                     location_id,
                     category_ids[category_key],
@@ -2114,6 +2334,7 @@ def import_fixed_assets(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             "asset_ids": asset_ids,
             "created_categories": created_categories,
             "created_locations": created_locations,
+            "created_persons": created_persons,
         }
 
 

@@ -11,6 +11,7 @@ import pytest
 
 from app import db
 from app.services.fixed_assets_service import build_filters
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +31,7 @@ def _asset(category_id: str, name: str, location_id: str | None = None) -> str:
         category_id=category_id,
         quantity=1,
         initial_value=10.0,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         registration_date="2026-01-01",
         location_id=location_id,
     )
@@ -122,7 +123,7 @@ def test_asset_location_is_saved_and_returned(category_id):
         category_id=category_id,
         quantity=1,
         initial_value=10.0,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         registration_date="2026-01-01",
         location_id=None,
     )

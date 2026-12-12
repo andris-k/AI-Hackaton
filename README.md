@@ -16,6 +16,7 @@ The project now uses a modular monolith layering:
 * `app/routers/fixed_assets.py` - fixed asset HTTP routes
 * `app/routers/categories.py` - fixed asset category HTTP routes
 * `app/routers/locations.py` - location HTTP routes (`/locations`)
+* `app/routers/responsible_persons.py` - responsible person HTTP routes (`/responsible-persons`)
 * `app/routers/asset_import.py` - CSV import of fixed assets (`/fixed-assets/import`)
 * `app/services/asset_import_service.py` - reading and checking import files
 * `app/views/pages.py` - server-rendered HTML page helpers
@@ -26,6 +27,7 @@ The project now uses a modular monolith layering:
 * `app/repositories/auth_repository.py` - auth/session data access abstraction
 * `app/repositories/fixed_assets_repository.py` - fixed asset and category data access abstraction
 * `app/repositories/locations_repository.py` - location data access abstraction
+* `app/repositories/responsible_persons_repository.py` - responsible person data access abstraction
 * `app/db.py` - SQLite schema management and lower-level DB operations
 * `app/config.py` - environment-based settings (production mode, storage paths, admin account, email)
 * `app/services/email_service.py` - sends password reset emails over SMTP
@@ -141,6 +143,8 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/inventory-sessions/id/{session_id}/active-location` (POST) - change the location where counts are recorded; each change is kept in the session's location history
 * `/locations` - location management page
 * `/locations/{location_id}/edit` - location edit page
+* `/responsible-persons` - responsible persons management page: add, delete, and how many assets each has
+* `/responsible-persons/{person_id}/edit` - rename a responsible person, on all their assets too
 * `/logout` - clear the active session
 
 Fixed assets page supports paging query parameters:
@@ -154,7 +158,7 @@ Fixed assets page also supports filtering by:
 * `category`
 * `location` (location names; `(none)` matches assets without a location)
 * `initial_value`
-* `responsible_person`
+* `responsible_person` (the person's exact name)
 * `registration_date_from`
 * `registration_date_to`
 
@@ -171,6 +175,7 @@ The app creates `app.db` automatically on startup and stores:
 * fixed assets
 * fixed asset categories
 * locations
+* responsible persons
 * inventory sessions and the assets linked to them
 * audit events
 
@@ -184,10 +189,10 @@ The project now includes `FixedAsset` with these properties:
 * `Name` - Text (max 100)
 * `CategoryId` - GUID (linked to `FixedAssetCategory.Id`)
 * `InitialValue` - Number
-* `ResponsiblePerson` - Text (max 100)
+* `ResponsiblePersonId` - GUID (linked to `ResponsiblePerson.Id`)
 * `RegistrationDate` - Date (`YYYY-MM-DD`)
 
-`FixedAsset` create/edit forms use category dropdowns populated from `FixedAssetCategory`.
+`FixedAsset` create/edit forms use dropdowns populated from `FixedAssetCategory` and `ResponsiblePerson`.
 
 ## FixedAssetCategory entity
 
@@ -195,6 +200,15 @@ The project includes `FixedAssetCategory` with these properties:
 
 * `Id` - GUID
 * `Category name` - Text (max 100)
+
+## ResponsiblePerson entity
+
+The people fixed assets are assigned to:
+
+* `Id` - GUID
+* `Name` - Text (max 100), unique ignoring case
+
+A person can't be deleted while fixed assets are assigned to them. When an older database is opened, people are created from the names already on its assets. An inventory session's responsible person is still free text.
 
 Default login credentials are created automatically for local testing:
 

@@ -1,8 +1,8 @@
 """Reading fixed assets from a CSV file.
 
 The file is checked in full before anything is saved: ``parse_assets_csv``
-returns every row with its errors and warnings, plus the categories and
-locations that would be created. Saving is done by ``db.import_fixed_assets``
+returns every row with its errors and warnings, plus the categories, locations
+and responsible persons that would be created. Saving is done by ``db.import_fixed_assets``
 in one transaction, and only when no row has an error.
 
 Accepted input, so that files saved from Excel work as they are:
@@ -69,6 +69,7 @@ class ImportPreview:
     rows: list[ImportRow]
     new_categories: list[str]
     new_locations: list[str]
+    new_persons: list[str]
     ignored_columns: list[str]
 
     @property
@@ -164,11 +165,17 @@ def _text(row: ImportRow, value: str, label: str, required: bool) -> str:
     return value
 
 
+def _person_key(name: str) -> str:
+    """As in app.db: names that differ only in case or spacing are one person."""
+    return " ".join(name.split()).casefold()
+
+
 def parse_assets_csv(
     data: bytes,
     *,
     existing_categories: Iterable[str],
     existing_locations: Iterable[str],
+    existing_persons: Iterable[str],
     existing_asset_names: Iterable[str],
 ) -> ImportPreview:
     """Read and check every row. Raises ImportFileError if the file can't be read at all."""
@@ -182,9 +189,11 @@ def parse_assets_csv(
 
     categories = {name.strip().lower() for name in existing_categories}
     locations = {name.strip().lower() for name in existing_locations}
+    persons = {_person_key(name) for name in existing_persons}
     asset_names = {name.strip().lower() for name in existing_asset_names}
     new_categories: dict[str, str] = {}
     new_locations: dict[str, str] = {}
+    new_persons: dict[str, str] = {}
     seen_in_file: dict[tuple[str, str], int] = {}
     rows: list[ImportRow] = []
 
@@ -238,6 +247,8 @@ def parse_assets_csv(
             new_categories.setdefault(row.category.lower(), row.category)
         if row.location and row.location.lower() not in locations:
             new_locations.setdefault(row.location.lower(), row.location)
+        if row.responsible_person and _person_key(row.responsible_person) not in persons:
+            new_persons.setdefault(_person_key(row.responsible_person), row.responsible_person)
 
         if row.name:
             if row.name.lower() in asset_names:
@@ -253,5 +264,6 @@ def parse_assets_csv(
         rows=rows,
         new_categories=sorted(new_categories.values(), key=str.casefold),
         new_locations=sorted(new_locations.values(), key=str.casefold),
+        new_persons=sorted(new_persons.values(), key=str.casefold),
         ignored_columns=ignored,
     )

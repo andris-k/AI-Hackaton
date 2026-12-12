@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, Response
 from app.logging_config import audit, audit_many
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import locations_repository as locations_repo
+from app.repositories import responsible_persons_repository as persons_repo
 from app.services import asset_import_service as import_svc
 from app.services import auth_service
 from app.views.pages import render_fixed_asset_import_page, render_login_page
@@ -50,6 +51,7 @@ def _preview(data: bytes) -> import_svc.ImportPreview:
         data,
         existing_categories=[row["name"] for row in assets_repo.list_categories()],
         existing_locations=[row["name"] for row in locations_repo.list_all()],
+        existing_persons=[row["name"] for row in persons_repo.list_all()],
         existing_asset_names=assets_repo.list_asset_names(),
     )
 
@@ -157,6 +159,7 @@ def confirm_import(
         asset_count=len(result["asset_ids"]),
         created_categories=", ".join(result["created_categories"]) or None,
         created_locations=", ".join(result["created_locations"]) or None,
+        created_responsible_persons=", ".join(result["created_persons"]) or None,
     )
     # One "created" event per asset, so each asset's History shows where it came from.
     audit_many(

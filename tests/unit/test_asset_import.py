@@ -11,10 +11,10 @@ from app.services.asset_import_service import ImportFileError, parse_assets_csv,
 HEADER = "name,category,location,quantity,initial_value,responsible_person,registration_date\n"
 
 
-def _parse(text: str | bytes, categories=(), locations=(), names=()):
+def _parse(text: str | bytes, categories=(), locations=(), names=(), persons=()):
     data = text.encode("utf-8") if isinstance(text, str) else text
     return parse_assets_csv(
-        data, existing_categories=categories, existing_locations=locations, existing_asset_names=names
+        data, existing_categories=categories, existing_locations=locations, existing_persons=persons, existing_asset_names=names
     )
 
 
@@ -124,6 +124,7 @@ def test_new_categories_and_locations_ignore_case():
     )
     assert preview.new_categories == ["Furniture"]
     assert preview.new_locations == ["Warehouse"]
+    assert preview.new_persons
 
 
 def test_duplicate_warnings_do_not_block_the_import():

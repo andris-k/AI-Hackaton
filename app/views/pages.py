@@ -16,6 +16,7 @@ from app.services import audit_view_service as audit_view
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repository
 from app.repositories import locations_repository
+from app.repositories import responsible_persons_repository
 from app.db import NO_LOCATION_FILTER
 from app.static_assets import stylesheet_url
 
@@ -43,6 +44,7 @@ _WORKSPACE_NAV = (
     ("fixed-assets", "Fixed assets", "/fixed-assets"),
     ("categories", "Categories", "/fixed-asset-categories"),
     ("locations", "Locations", "/locations"),
+    ("responsible-persons", "Responsible persons", "/responsible-persons"),
     ("inventory", "Inventory sessions", "/inventory-sessions"),
     ("analytics", "Analytics", "/analytics"),
 )
@@ -359,6 +361,10 @@ def _location_choices(current_id: object = None, current_name: object = None) ->
     return choices
 
 
+def _person_choices() -> list[dict[str, str]]:
+    return [{"id": str(row["id"]), "name": str(row["name"])} for row in responsible_persons_repository.list_all()]
+
+
 def render_fixed_assets_page(
     current_email: str,
     fixed_assets: list[object],
@@ -385,6 +391,11 @@ def render_fixed_assets_page(
         for value in str(filters.get("location", "")).split(",")
         if value.strip()
     ]
+    person_filter_options = [person["name"] for person in _person_choices()]
+    selected_person = str(filters.get("responsible_person", ""))
+    if selected_person and selected_person not in person_filter_options:
+        # From an old link: still show what the list is filtered by.
+        person_filter_options.append(selected_person)
     rows = [
         {
             "id": str(asset["id"]),
@@ -442,6 +453,7 @@ def render_fixed_assets_page(
         selected_category_filters=selected_category_filters,
         location_filter_options=location_filter_options,
         selected_location_filters=selected_location_filters,
+        person_filter_options=person_filter_options,
         total_assets=total_assets,
         total_pages=total_pages,
         start_row=start_row,
@@ -510,6 +522,7 @@ def render_fixed_asset_details_page(
         page_size=page_size,
         filters=filters,
         delete_action=f"/fixed-assets/id/{fixed_asset['id']}/delete",
+        person_assets_href=f"/fixed-assets?{urlencode({'responsible_person': str(fixed_asset['responsible_person'])})}",
         label_href=f"/fixed-assets/id/{fixed_asset['id']}/label.pdf",
         label_qr=Markup(labels_svc.qr_svg(labels_svc.asset_url(base_url, str(fixed_asset["id"])))),
         label_short_id=labels_svc.short_id(str(fixed_asset["id"])),
@@ -576,7 +589,6 @@ def render_edit_fixed_asset_page(
             "name": str(fixed_asset["name"]),
             "quantity": str(fixed_asset["quantity"]),
             "initial_value": "{:.2f}".format(float(fixed_asset["initial_value"])),
-            "responsible_person": str(fixed_asset["responsible_person"]),
             "registration_date": str(fixed_asset["registration_date"]),
             "image_url": _fixed_asset_image_url(fixed_asset["image_path"]),
         },
@@ -587,6 +599,8 @@ def render_edit_fixed_asset_page(
         selected_category_id=selected_category_id,
         locations=_location_choices(fixed_asset["location_id"], fixed_asset["location"]),
         selected_location_id=str(fixed_asset["location_id"] or ""),
+        persons=_person_choices(),
+        selected_person_id=str(fixed_asset["responsible_person_id"] or ""),
         details_href=f"/fixed-assets/id/{fixed_asset['id']}?{urlencode(back_query)}",
         back_href=f"/fixed-assets?{urlencode(back_query)}",
     )
@@ -641,13 +655,14 @@ def render_add_fixed_asset_page(
             "category_id": form_data.get("category_id", ""),
             "quantity": form_data.get("quantity", "1"),
             "initial_value": form_data.get("initial_value", ""),
-            "responsible_person": form_data.get("responsible_person", ""),
             "registration_date": form_data.get("registration_date", ""),
         },
         categories=[{"id": str(category["id"]), "name": str(category["name"])} for category in categories],
         selected_category_id=selected_category_id,
         locations=_location_choices(),
         selected_location_id=form_data.get("location_id", ""),
+        persons=_person_choices(),
+        selected_person_id=form_data.get("responsible_person_id", ""),
         back_href=f"/fixed-assets?{urlencode(back_query)}",
     )
     return render_page(
@@ -817,6 +832,61 @@ def render_edit_location_page(
         message_kind=message_kind,
         current_email=current_email,
         active_nav="locations",
+    )
+
+
+def render_responsible_persons_page(
+    current_email: str,
+    *,
+    message: str | None = None,
+    message_kind: str = "info",
+) -> HTMLResponse:
+    content = _render_template(
+        "responsible_persons_page.html",
+        persons=[
+            {
+                "id": str(person["id"]),
+                "name": str(person["name"]),
+                "assets_count": int(person["assets_count"]),
+                "assets_href": f"/fixed-assets?{urlencode({'responsible_person': str(person['name'])})}",
+            }
+            for person in responsible_persons_repository.list_with_usage()
+        ],
+    )
+    return render_page(
+        "AI Hackaton Responsible Persons",
+        "Responsible Persons",
+        "Create and manage the people responsible for assets.",
+        content,
+        width="980px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="responsible-persons",
+    )
+
+
+def render_edit_responsible_person_page(
+    current_email: str,
+    person: object,
+    *,
+    message: str | None = None,
+    message_kind: str = "info",
+) -> HTMLResponse:
+    content = _render_template(
+        "responsible_person_edit_page.html",
+        person={"id": str(person["id"]), "name": str(person["name"])},
+    )
+    return render_page(
+        "AI Hackaton Edit Responsible Person",
+        "Edit Responsible Person",
+        "Update responsible person name.",
+        content,
+        width="760px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="responsible-persons",
     )
 
 

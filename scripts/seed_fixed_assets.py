@@ -122,7 +122,7 @@ def main() -> None:
                 for cat, name, qty, value, person, registered in records
             ],
         )
-        _link_responsible_persons(connection)
+        _link_responsible_persons(connection, "fixed_assets")
     print(f"Inserted {len(records)} fixed assets across {len(CATALOG)} categories.")
 
 

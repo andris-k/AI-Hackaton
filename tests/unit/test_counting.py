@@ -45,7 +45,7 @@ def _asset(category_id: str, name: str = "Laptop", quantity: int = 3, location_i
 def _session(status: str = "Active", linked: list[tuple[str, int]] = (), location_id: str | None = None) -> str:
     session_id = str(
         db.create_inventory_session(
-            date_from="2026-01-01", date_to="2026-01-31", responsible_person="Jane", location_id=location_id
+            date_from="2026-01-01", date_to="2026-01-31", responsible_person_id=person_id("Jane"), location_id=location_id
         )["id"]
     )
     db.update_inventory_session(
@@ -53,7 +53,7 @@ def _session(status: str = "Active", linked: list[tuple[str, int]] = (), locatio
         date_from="2026-01-01",
         date_to="2026-01-31",
         status=status,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=linked,
     )
     return session_id

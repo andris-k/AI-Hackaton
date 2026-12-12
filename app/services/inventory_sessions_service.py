@@ -14,7 +14,6 @@ _ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "Completed": set(),
     "Cancelled": set(),
 }
-MAX_TEXT_LEN = 100
 
 
 def is_terminal_status(status: str) -> bool:
@@ -66,12 +65,10 @@ def validate_session_form(
     date_from: str,
     date_to: str,
     status: str,
-    responsible_person: str,
+    responsible_person_id: str,
 ) -> str | None:
-    if not responsible_person.strip():
+    if not responsible_person_id.strip():
         return "Responsible person is required."
-    if len(responsible_person.strip()) > MAX_TEXT_LEN:
-        return "Responsible person must be 100 characters or less."
     if status not in STATUSES:
         return f"Status must be one of: {', '.join(STATUSES)}."
     try:
@@ -88,13 +85,13 @@ def validate_create_form(
     *,
     date_from: str,
     date_to: str,
-    responsible_person: str,
+    responsible_person_id: str,
 ) -> str | None:
     return validate_session_form(
         date_from=date_from,
         date_to=date_to,
         status="New",
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id,
     )
 
 

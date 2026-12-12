@@ -32,11 +32,11 @@ def _asset(name: str, quantity: int = 2, location_id: str | None = None, categor
 
 def _active_session(location_id: str | None, linked: list[tuple[str, int]]) -> str:
     session_id = str(db.create_inventory_session(
-        date_from="2026-12-01", date_to="2026-12-31", responsible_person="Jane", location_id=location_id,
+        date_from="2026-12-01", date_to="2026-12-31", responsible_person_id=person_id("Jane"), location_id=location_id,
     )["id"])
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status="Active",
-        responsible_person="Jane", linked_assets=linked,
+        responsible_person_id=person_id("Jane"), linked_assets=linked,
     )
     return session_id
 
@@ -124,7 +124,7 @@ def test_remove_asset_from_session(rooms):
     assert db.list_session_counts(session_id) == []
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status="Completed",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
     )
     assert db.remove_asset_from_session(session_id, chair)["result"] == "closed"
 
@@ -179,7 +179,7 @@ def test_status_changes_through_the_repository_keep_assets(rooms):
     for status in ("Active", "Completed"):
         repo.update_session(
             session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status=status,
-            responsible_person="Jane",
+            responsible_person_id=person_id("Jane"),
         )
     assert [(row["name"], row["quantity"]) for row in repo.list_linked_assets(session_id)] == [("Chair", 2)]
 
@@ -224,7 +224,7 @@ def test_undo_is_refused_once_the_session_is_closed(rooms):
     removed = db.remove_asset_from_session(session_id, chair)
     db.update_inventory_session(
         session_id=session_id, date_from="2026-12-01", date_to="2026-12-31", status="Completed",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
     )
     assert db.restore_asset_to_session(session_id, chair, removed["counts"]) == "closed"
 

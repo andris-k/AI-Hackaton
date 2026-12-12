@@ -21,6 +21,7 @@ erDiagram
     fixed_asset_categories ||--o{ fixed_assets : "classifies"
     locations |o--o{ fixed_assets : "holds"
     responsible_persons |o--o{ fixed_assets : "responsible for"
+    responsible_persons |o--o{ inventory_sessions : "responsible for"
     locations |o--o{ inventory_sessions : "active in"
     inventory_sessions ||--o{ inventory_session_locations : "location history"
     inventory_session_fixed_assets ||--o{ inventory_session_counts : "counted per location"
@@ -83,7 +84,8 @@ erDiagram
         TEXT date_from
         TEXT date_to
         TEXT status
-        TEXT responsible_person
+        TEXT responsible_person "copy of person's name"
+        TEXT responsible_person_id FK
         TEXT notes
         TEXT location_id FK
     }
@@ -215,7 +217,7 @@ The fixed assets list can be filtered by location names. The filter value `(none
 
 ### `responsible_persons`
 
-The people fixed assets are assigned to. Managed on the Responsible persons page (`/responsible-persons`).
+The people responsible for fixed assets and inventory sessions. Managed on the Responsible persons page (`/responsible-persons`).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -225,7 +227,7 @@ The people fixed assets are assigned to. Managed on the Responsible persons page
 
 Names are unique among people who are not deleted, ignoring case and extra spaces. The app compares them in Python (`_person_key` in `app/db.py`), because SQLite's `lower()` only handles ASCII and would treat "Jānis" and "JĀNIS" as two people. `ux_responsible_persons_active_name` on `lower(name) WHERE deleted_at IS NULL` is a second guard.
 
-The responsible person of an inventory session is free text and not linked to this table.
+Renaming a person updates the copies of the name on their assets and sessions, closed sessions included. A closed session keeps a person who is deleted later, also when it is reopened. `update_inventory_session` keeps the responsible person unless `responsible_person_id` is passed.
 
 ### `inventory_sessions`
 
@@ -236,7 +238,8 @@ A stocktake over a date range, with the assets to be counted.
 | `id` | TEXT PK | UUID |
 | `date_from`, `date_to` | TEXT | `YYYY-MM-DD`. `date_from` is indexed |
 | `status` | TEXT | `New`, `Active`, `Completed` or `Cancelled` (CHECK constraint). Indexed |
-| `responsible_person` | TEXT | Required, max 100 characters |
+| `responsible_person` | TEXT | Copy of the responsible person's name, kept like on `fixed_assets` |
+| `responsible_person_id` | TEXT | → `responsible_persons.id`. Required by the app. Indexed |
 | `notes` | TEXT | Optional |
 | `completion_reason`, `cancellation_reason` | TEXT | Optional |
 | `started_at`, `completed_at`, `cancelled_at` | TEXT | Set on the first move into that status |
@@ -331,7 +334,7 @@ Fixed assets, categories, locations and responsible persons are never removed fr
 
 * Lists, counts, reports, filters and pickers only show rows where `deleted_at IS NULL`.
 * `get_fixed_asset_by_id` also returns deleted assets, so inventory session pages can still show them. `get_fixed_asset_category_by_id` does not.
-* A category, location or responsible person cannot be deleted while assets that are not deleted still use it.
+* A category, location or responsible person cannot be deleted while assets that are not deleted still use it. A responsible person also cannot be deleted while they have a New or Active inventory session.
 * A deleted asset cannot be edited, and a deleted category, location or responsible person cannot be assigned to an asset or a new session. A session keeps a location that is deleted later.
 
 Users and inventory sessions are deleted for real.
@@ -349,12 +352,12 @@ Users and inventory sessions are deleted for real.
 There is no migration tool. On startup, `auth_service.initialize_defaults()` runs:
 
 1. `initialize_database()` (`app/db.py`). Creates missing tables and indexes with `CREATE ... IF NOT EXISTS`, then brings older databases up to date:
-   * adds missing columns with `ALTER TABLE ... ADD COLUMN` after checking `PRAGMA table_info`: the approval and admin columns of `users`; `fixed_assets.category_id`, `quantity`, `image_path`, `deleted_at`, `location_id`, `responsible_person_id`; the audit, reason and `location_id` columns of `inventory_sessions`;
+   * adds missing columns with `ALTER TABLE ... ADD COLUMN` after checking `PRAGMA table_info`: the approval and admin columns of `users`; `fixed_assets.category_id`, `quantity`, `image_path`, `deleted_at`, `location_id`, `responsible_person_id`; the audit, reason, `location_id` and `responsible_person_id` columns of `inventory_sessions`;
    * creates `inventory_session_counts` and `inventory_session_locations` (`_create_session_location_tables`), after the links table's own migration below. On first creation each counted link gets one count at its session's location, and each session with a location gets it as the first history entry (dated when the session started);
    * rebuilds `inventory_session_fixed_assets` to add `expected_quantity` and allow a quantity of 0 (`_migrate_inventory_session_fixed_assets_for_counts`). Links in sessions that were already started get the asset's quantity at the time of the migration as their expected quantity, because the quantity when they started was never stored;
    * fills empty `created_at`, `updated_at` and `last_edited_at` on inventory sessions;
    * rebuilds `fixed_asset_categories` without its old `UNIQUE(name)` constraint, which SQLite cannot drop in place (`_migrate_fixed_asset_categories_for_soft_delete`);
-   * links assets that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
+   * links assets and inventory sessions that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
    * creates a category for each free-text `fixed_assets.category` value and sets `category_id` where it is missing.
 2. `initialize_audit_storage()`. Creates `audit_events` and its indexes.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).

@@ -8,6 +8,7 @@ import pytest
 
 from app import db
 from app.routers import fixed_assets as assets_router
+from app.routers import inventory_sessions as sessions_router
 from app.routers import responsible_persons as router
 from app.services import auth_service
 from app.services.fixed_assets_service import build_filters, validate_asset_form
@@ -170,3 +171,114 @@ def test_existing_names_become_people(tmp_path, monkeypatch):
     assert assets["a4"]["responsible_person_id"] == assets["a6"]["responsible_person_id"]
     assert assets["a5"]["responsible_person_id"] is None
     assert (assets["a7"]["responsible_person_id"], assets["a7"]["responsible_person"]) == (None, "Gone")
+
+
+# ---------------------------------------------------------------------------
+# Inventory sessions
+# ---------------------------------------------------------------------------
+
+
+def _session(person_id: str, status: str = "New") -> str:
+    session_id = str(db.create_inventory_session("2026-01-01", "2026-01-31", person_id)["id"])
+    if status != "New":
+        _set_status(session_id, status)
+    return session_id
+
+
+def _set_status(session_id: str, status: str, **kwargs) -> None:
+    db.update_inventory_session(session_id, "2026-01-01", "2026-01-31", status, **kwargs)
+
+
+def _session_person(session_id: str) -> tuple[str | None, str]:
+    row = db.get_inventory_session_by_id(session_id)
+    return row["responsible_person_id"], row["responsible_person"]
+
+
+def test_session_is_linked_and_follows_a_rename():
+    jane, anna = _person("Jane"), _person("Anna")
+    session_id = _session(jane, "Active")
+    assert _session_person(session_id) == (jane, "Jane")  # a status change keeps the person
+
+    db.update_responsible_person(jane, "Jane Doe")
+    assert _session_person(session_id) == (jane, "Jane Doe")
+
+    _set_status(session_id, "Active", responsible_person_id=anna)
+    assert _session_person(session_id) == (anna, "Anna")
+    with pytest.raises(ValueError, match="Responsible person"):
+        _set_status(session_id, "Active", responsible_person_id="no-such-person")
+
+
+def test_person_with_an_open_session_cannot_be_deleted_but_a_closed_one_keeps_them():
+    jane = _person("Jane")
+    session_id = _session(jane)
+    assert db.list_responsible_persons_with_usage()[0]["sessions_count"] == 1
+    for status in ("New", "Active"):
+        _set_status(session_id, status)
+        assert db.delete_responsible_person(jane) is False
+
+    _set_status(session_id, "Completed")
+    assert db.delete_responsible_person(jane) is True
+    assert _session_person(session_id) == (jane, "Jane")
+    _set_status(session_id, "Active", responsible_person_id=jane)  # reopened and saved
+    assert _session_person(session_id) == (jane, "Jane")
+    with pytest.raises(ValueError):
+        _session(jane)
+
+
+def test_sessions_filter_matches_one_person_exactly():
+    jane = _session(_person("Jane"))
+    _session(_person("Jane Doe"))
+    assert [row["id"] for row in db.list_inventory_sessions(responsible_person="Jane")] == [jane]
+
+
+def test_session_pages_use_the_list(logged_in):
+    jane, anna = _person("Jane"), _person("Anna")
+
+    def add(person_id: str):
+        return sessions_router.add_inventory_session(
+            None, date_from="2026-01-01", date_to="2026-01-31", responsible_person_id=person_id,
+            notes="", location_id="", fixed_asset_ids=[], fixed_asset_quantities=[],
+        )
+
+    assert "Responsible person is required." in add(" ").body.decode()
+    assert "Selected responsible person does not exist." in add("nobody").body.decode()
+    assert add(jane).status_code == 303
+    (row,) = db.list_inventory_sessions()
+    _set_status(row["id"], "Active")
+
+    def save(person_id: str):
+        return sessions_router.save_session_details(
+            row["id"], None, date_from="2026-01-01", date_to="2026-01-31",
+            responsible_person_id=person_id, notes="",
+        )
+
+    assert "does not exist" in save("nobody").body.decode()
+    assert save(anna).status_code == 303
+    assert _session_person(row["id"]) == (anna, "Anna")
+
+    _set_status(row["id"], "Completed")
+    db.delete_responsible_person(anna)
+    _set_status(row["id"], "Active")
+    page = sessions_router.count_inventory_session_page(
+        row["id"], None, asset="", result="", tab="", notice="").body.decode()
+    assert f'<option value="{anna}" selected>Anna (deleted)</option>' in page
+    assert save(anna).status_code == 303
+    listing = sessions_router.inventory_sessions_page(
+        None, status="", responsible_person="", date_from="", date_to="", location_id="").body.decode()
+    assert '<option value="Anna" >Anna</option>' in listing  # still possible to filter by
+
+
+def test_names_on_existing_sessions_become_people():
+    anna = _person("Anna")
+    with db.db_session() as connection:
+        for session_id, status, name in (("s1", "Completed", "ANNA"), ("s2", "Active", "Jānis"), ("s3", "Completed", "Marta")):
+            connection.execute(
+                "INSERT INTO inventory_sessions (id, date_from, date_to, status, responsible_person)"
+                " VALUES (?, '2026-01-01', '2026-01-31', ?, ?)", (session_id, status, name))
+
+    db.initialize_database()
+    db.initialize_database()
+
+    assert _names() == ["Anna", "Jānis", "Marta"]
+    assert _session_person("s1") == (anna, "Anna")
+    assert _session_person("s2")[0] is not None

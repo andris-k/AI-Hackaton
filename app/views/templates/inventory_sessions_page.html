@@ -6,8 +6,8 @@
                 <p class="page-context">Use filters to focus on current work or completed records.</p>
             </div>
             <div class="page-actions">
-                <a href="/inventory-sessions/export.csv?status={{ filters.status }}&responsible_person={{ filters.responsible_person }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Export CSV</a>
-                <a href="/inventory-sessions/export.json?status={{ filters.status }}&responsible_person={{ filters.responsible_person }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Export JSON</a>
+                <a href="/inventory-sessions/export.csv?status={{ filters.status }}&responsible_person={{ filters.responsible_person | urlencode }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Export CSV</a>
+                <a href="/inventory-sessions/export.json?status={{ filters.status }}&responsible_person={{ filters.responsible_person | urlencode }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Export JSON</a>
                 <a class="primary" href="/inventory-sessions/add">+ New session</a>
             </div>
         </div>
@@ -54,8 +54,12 @@
             </div>
             <div>
                 <label for="responsible_person">Responsible person</label>
-                <input id="responsible_person" name="responsible_person" type="search" maxlength="100"
-                       value="{{ filters.responsible_person }}" placeholder="Search…" />
+                <select id="responsible_person" name="responsible_person">
+                    <option value="">Anyone</option>
+                    {% for person_name in person_filter_options %}
+                    <option value="{{ person_name }}" {% if filters.responsible_person == person_name %}selected{% endif %}>{{ person_name }}</option>
+                    {% endfor %}
+                </select>
             </div>
             <div>
                 <label for="location_id" title="Sessions that have counted at this location">Location used</label>

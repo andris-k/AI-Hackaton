@@ -121,7 +121,10 @@ def delete_responsible_person_route(
     if not persons_repo.delete(person_id):
         return render_responsible_persons_page(
             user["email"],
-            message="Cannot delete a responsible person while fixed assets are assigned to them. Assign those assets to someone else first.",
+            message=(
+                "Cannot delete a responsible person while they have fixed assets or a new or active inventory "
+                "session. Assign those to someone else first."
+            ),
             message_kind="error",
         )
 

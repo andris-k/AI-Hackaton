@@ -49,7 +49,7 @@ def _session(linked_assets: list[tuple[str, int]] = ()) -> str:
     session = db.create_inventory_session(
         date_from="2026-01-01",
         date_to="2026-01-31",
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=linked_assets,
     )
     return str(session["id"])
@@ -61,7 +61,7 @@ def _save(session_id: str, status: str, linked_assets: list[tuple[str, int]]) ->
         date_from="2026-01-01",
         date_to="2026-01-31",
         status=status,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         linked_assets=linked_assets,
     )
 

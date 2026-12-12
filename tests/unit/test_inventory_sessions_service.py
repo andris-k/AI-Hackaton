@@ -28,7 +28,7 @@ VALID_KWARGS = dict(
     date_from="2025-01-01",
     date_to="2025-01-31",
     status="New",
-    responsible_person="Jane Doe",
+    responsible_person_id="p1",
 )
 
 
@@ -54,32 +54,21 @@ def test_all_valid_statuses_accepted(status):
     assert _form(status=status) is None
 
 
-def test_responsible_person_exactly_at_max_length():
-    person = "A" * 100
-    assert _form(responsible_person=person) is None
-
-
 # ---------------------------------------------------------------------------
 # validate_session_form — responsible_person validation
 # ---------------------------------------------------------------------------
 
 
 def test_empty_responsible_person_rejected():
-    error = _form(responsible_person="")
+    error = _form(responsible_person_id="")
     assert error is not None
     assert "responsible person" in error.lower()
 
 
 def test_whitespace_only_responsible_person_rejected():
-    error = _form(responsible_person="   ")
+    error = _form(responsible_person_id="   ")
     assert error is not None
     assert "responsible person" in error.lower()
-
-
-def test_responsible_person_over_max_length_rejected():
-    error = _form(responsible_person="A" * 101)
-    assert error is not None
-    assert "100" in error
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +129,7 @@ def test_create_form_valid():
     error = validate_create_form(
         date_from="2025-01-01",
         date_to="2025-01-31",
-        responsible_person="Jane Doe",
+        responsible_person_id="p1",
     )
     assert error is None
 
@@ -149,7 +138,7 @@ def test_create_form_reversed_dates_rejected():
     error = validate_create_form(
         date_from="2025-12-01",
         date_to="2025-01-01",
-        responsible_person="Jane Doe",
+        responsible_person_id="p1",
     )
     assert error is not None
 
@@ -158,7 +147,7 @@ def test_create_form_empty_person_rejected():
     error = validate_create_form(
         date_from="2025-01-01",
         date_to="2025-01-31",
-        responsible_person="",
+        responsible_person_id="",
     )
     assert error is not None
 

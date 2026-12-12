@@ -217,7 +217,7 @@
                     </article>
                     <article class="header-meta-item">
                         <p>Responsible Person</p>
-                        <strong>{{ prefill.responsible_person if prefill else inv_session.responsible_person }}</strong>
+                        <strong>{{ inv_session.responsible_person }}</strong>
                     </article>
                     <article class="header-meta-item">
                         <p>Active location</p>
@@ -309,10 +309,13 @@
                                     <p class="current-status-box">{{ prefill.status if prefill else inv_session.status }}</p>
                                 </div>
                                 <div>
-                                    <label for="responsible_person">Responsible Person</label>
-                                    <input id="responsible_person" name="responsible_person" type="text" maxlength="100"
-                                           value="{{ prefill.responsible_person if prefill else inv_session.responsible_person }}"
-                                           {% if is_read_only %}disabled{% endif %} required />
+                                    <label for="responsible_person_id">Responsible Person</label>
+                                    <select id="responsible_person_id" name="responsible_person_id" {% if is_read_only %}disabled{% endif %} required>
+                                        <option value="">Select person</option>
+                                        {% for person in persons %}
+                                        <option value="{{ person.id }}" {% if person.id == (prefill.responsible_person_id if prefill else inv_session.responsible_person_id) %}selected{% endif %}>{{ person.name }}</option>
+                                        {% endfor %}
+                                    </select>
                                 </div>
                             </div>
                         </section>

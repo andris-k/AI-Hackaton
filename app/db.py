@@ -215,7 +215,7 @@ def initialize_database() -> None:
             connection.execute(
                 "ALTER TABLE fixed_assets ADD COLUMN responsible_person_id TEXT REFERENCES responsible_persons(id)"
             )
-        _link_responsible_persons(connection)
+        _link_responsible_persons(connection, "fixed_assets")
 
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_fixed_assets_category_id ON fixed_assets(category_id)"
@@ -253,6 +253,7 @@ def initialize_database() -> None:
                 cancelled_by_user_id INTEGER,
                 last_edited_by_user_id INTEGER,
                 location_id TEXT REFERENCES locations(id),
+                responsible_person_id TEXT REFERENCES responsible_persons(id),
                 FOREIGN KEY (created_by_user_id) REFERENCES users(id),
                 FOREIGN KEY (started_by_user_id) REFERENCES users(id),
                 FOREIGN KEY (completed_by_user_id) REFERENCES users(id),
@@ -281,6 +282,7 @@ def initialize_database() -> None:
             "cancelled_by_user_id": "INTEGER",
             "last_edited_by_user_id": "INTEGER",
             "location_id": "TEXT REFERENCES locations(id)",
+            "responsible_person_id": "TEXT REFERENCES responsible_persons(id)",
         }
         for column_name, column_type in migration_columns.items():
             if column_name in inventory_session_columns:
@@ -296,8 +298,13 @@ def initialize_database() -> None:
                 last_edited_at = COALESCE(last_edited_at, CURRENT_TIMESTAMP)
             """
         )
+        # After the assets, so a person on both gets the spelling used on the assets.
+        _link_responsible_persons(connection, "inventory_sessions")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_inventory_sessions_status ON inventory_sessions(status)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_inventory_sessions_responsible_person_id ON inventory_sessions(responsible_person_id)"
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_inventory_sessions_date_from ON inventory_sessions(date_from)"
@@ -398,21 +405,23 @@ def _person_key(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
-def _link_responsible_persons(connection: sqlite3.Connection) -> None:
-    """Link assets that only have a responsible person's name to a person.
+def _link_responsible_persons(connection: sqlite3.Connection, table: str) -> None:
+    """Link rows of ``table`` (fixed_assets or inventory_sessions) that only have
+    a responsible person's name to a person.
 
     Older databases kept the name as free text. People are created from those
     names; spellings that differ only in case or spacing become one person, with
-    the most used spelling, and the name on the assets follows it. A deleted
-    asset is linked only if its person exists, so people who are only on deleted
+    the most used spelling, and the name on the rows follows it. A deleted asset
+    is linked only if its person exists, so people who are only on deleted
     assets don't fill the list; it keeps its name either way.
     """
+    deleted = {"fixed_assets": "(deleted_at IS NOT NULL)", "inventory_sessions": "0"}[table]
     unlinked = connection.execute(
-        """
-        SELECT responsible_person AS name, deleted_at IS NOT NULL AS deleted, COUNT(1) AS total
-        FROM fixed_assets
+        f"""
+        SELECT responsible_person AS name, {deleted} AS deleted, COUNT(1) AS total
+        FROM {table}
         WHERE responsible_person_id IS NULL AND trim(responsible_person) <> ''
-        GROUP BY responsible_person, deleted_at IS NOT NULL
+        GROUP BY responsible_person, {deleted} + 0
         ORDER BY deleted, total DESC, name
         """
     ).fetchall()
@@ -430,9 +439,9 @@ def _link_responsible_persons(connection: sqlite3.Connection) -> None:
             persons[key] = (str(uuid.uuid4()), " ".join(row["name"].split()))
             connection.execute("INSERT INTO responsible_persons (id, name) VALUES (?, ?)", persons[key])
         connection.execute(
-            """
-            UPDATE fixed_assets SET responsible_person_id = ?, responsible_person = ?
-            WHERE responsible_person_id IS NULL AND responsible_person = ? AND (deleted_at IS NOT NULL) = ?
+            f"""
+            UPDATE {table} SET responsible_person_id = ?, responsible_person = ?
+            WHERE responsible_person_id IS NULL AND responsible_person = ? AND {deleted} = ?
             """,
             (*persons[key], row["name"], row["deleted"]),
         )
@@ -1218,13 +1227,17 @@ def list_responsible_persons_with_usage() -> list[sqlite3.Row]:
             SELECT
                 responsible_persons.id,
                 responsible_persons.name,
-                COUNT(fixed_assets.id) AS assets_count
+                (
+                    SELECT COUNT(1) FROM fixed_assets
+                    WHERE fixed_assets.responsible_person_id = responsible_persons.id
+                      AND fixed_assets.deleted_at IS NULL
+                ) AS assets_count,
+                (
+                    SELECT COUNT(1) FROM inventory_sessions
+                    WHERE inventory_sessions.responsible_person_id = responsible_persons.id
+                ) AS sessions_count
             FROM responsible_persons
-            LEFT JOIN fixed_assets
-                ON fixed_assets.responsible_person_id = responsible_persons.id
-               AND fixed_assets.deleted_at IS NULL
             WHERE responsible_persons.deleted_at IS NULL
-            GROUP BY responsible_persons.id, responsible_persons.name
             ORDER BY responsible_persons.name ASC
             """
         ).fetchall()
@@ -1255,7 +1268,7 @@ def create_responsible_person(name: str) -> sqlite3.Row:
 
 
 def update_responsible_person(person_id: str, name: str) -> sqlite3.Row | None:
-    """Rename a person, also on their assets. Returns None if the person does not
+    """Rename a person, also on their assets and inventory sessions. Returns None if the person does not
     exist; raises ValueError if another person already uses the name."""
     normalized_name = " ".join(name.split())
     with db_session() as connection:
@@ -1273,18 +1286,27 @@ def update_responsible_person(person_id: str, name: str) -> sqlite3.Row | None:
             "UPDATE fixed_assets SET responsible_person = ? WHERE responsible_person_id = ?",
             (normalized_name, person_id),
         )
+        connection.execute(
+            "UPDATE inventory_sessions SET responsible_person = ? WHERE responsible_person_id = ?",
+            (normalized_name, person_id),
+        )
         return connection.execute(
             "SELECT id, name FROM responsible_persons WHERE id = ?", (person_id,)
         ).fetchone()
 
 
 def delete_responsible_person(person_id: str) -> bool:
-    """Logically delete a person. Refused while fixed assets that are not deleted
-    are assigned to them. Deleted assets keep showing the name."""
+    """Logically delete a person. Refused while they are responsible for a fixed
+    asset that is not deleted or a New or Active inventory session. Deleted assets
+    and closed sessions keep showing the name."""
     with db_session() as connection:
         in_use = connection.execute(
-            "SELECT 1 FROM fixed_assets WHERE responsible_person_id = ? AND deleted_at IS NULL",
-            (person_id,),
+            """
+            SELECT 1 FROM fixed_assets WHERE responsible_person_id = ? AND deleted_at IS NULL
+            UNION ALL
+            SELECT 1 FROM inventory_sessions WHERE responsible_person_id = ? AND status IN ('New', 'Active')
+            """,
+            (person_id, person_id),
         ).fetchone()
         if in_use is not None:
             return False
@@ -1674,8 +1696,9 @@ def list_fixed_assets(
 
 INVENTORY_SESSION_STATUSES = ("New", "Active", "Completed", "Cancelled")
 
-# Default for update_inventory_session(location_id=...): keep the current location.
+# Defaults for update_inventory_session: keep the current location or responsible person.
 KEEP_LOCATION = object()
+KEEP_PERSON = object()
 
 _INVENTORY_SESSION_SELECT = """
     SELECT id, date_from, date_to, status, responsible_person
@@ -1816,8 +1839,8 @@ def list_inventory_sessions(
         )
         params.extend([location_id, location_id])
     if responsible_person:
-        conditions.append("lower(inventory_sessions.responsible_person) LIKE lower(?)")
-        params.append(f"%{responsible_person}%")
+        conditions.append("lower(inventory_sessions.responsible_person) = lower(?)")
+        params.append(responsible_person)
     if date_from:
         conditions.append("inventory_sessions.date_from >= ?")
         params.append(date_from)
@@ -1835,6 +1858,7 @@ def list_inventory_sessions(
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 inventory_sessions.started_at,
                 inventory_sessions.completed_at,
                 inventory_sessions.cancelled_at,
@@ -1858,6 +1882,7 @@ def list_inventory_sessions(
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 inventory_sessions.started_at,
                 inventory_sessions.completed_at,
                 inventory_sessions.cancelled_at,
@@ -1875,6 +1900,13 @@ def list_inventory_sessions(
         return cursor.fetchall()
 
 
+def list_inventory_session_person_names() -> list[str]:
+    """Everyone responsible for a session, including people deleted since."""
+    with db_session() as connection:
+        rows = connection.execute("SELECT DISTINCT responsible_person AS name FROM inventory_sessions").fetchall()
+        return [str(row["name"]) for row in rows if str(row["name"]).strip()]
+
+
 def get_inventory_session_by_id(session_id: str) -> sqlite3.Row | None:
     with db_session() as connection:
         cursor = connection.execute(
@@ -1885,6 +1917,7 @@ def get_inventory_session_by_id(session_id: str) -> sqlite3.Row | None:
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 inventory_sessions.started_at,
                 inventory_sessions.completed_at,
                 inventory_sessions.cancelled_at,
@@ -1929,6 +1962,7 @@ def get_inventory_session_by_id(session_id: str) -> sqlite3.Row | None:
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 inventory_sessions.started_at,
                 inventory_sessions.completed_at,
                 inventory_sessions.cancelled_at,
@@ -2365,6 +2399,7 @@ def list_active_sessions_for_asset(fixed_asset_id: str) -> list[sqlite3.Row]:
                 inventory_sessions.date_from,
                 inventory_sessions.date_to,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 locations.name AS location,
                 links.quantity
             FROM inventory_sessions
@@ -2437,7 +2472,7 @@ def list_linked_fixed_assets_for_inventory_session(session_id: str) -> list[tupl
 def create_inventory_session(
     date_from: str,
     date_to: str,
-    responsible_person: str,
+    responsible_person_id: str,
     linked_assets: Sequence[tuple[str, int]] = (),
     created_by_user_id: int | None = None,
     notes: str = "",
@@ -2447,6 +2482,7 @@ def create_inventory_session(
     now_text = datetime.now(timezone.utc).isoformat()
     with db_session() as connection:
         _require_active_location(connection, location_id)
+        person_name = _require_responsible_person(connection, responsible_person_id)
         connection.execute(
             """
             INSERT INTO inventory_sessions (
@@ -2455,6 +2491,7 @@ def create_inventory_session(
                 date_to,
                 status,
                 responsible_person,
+                responsible_person_id,
                 notes,
                 created_at,
                 updated_at,
@@ -2463,13 +2500,14 @@ def create_inventory_session(
                 last_edited_by_user_id,
                 location_id
             )
-            VALUES (?, ?, ?, 'New', ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, 'New', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
                 date_from,
                 date_to,
-                responsible_person.strip(),
+                person_name,
+                responsible_person_id,
                 notes.strip(),
                 now_text,
                 now_text,
@@ -2492,6 +2530,7 @@ def create_inventory_session(
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 COUNT(inventory_session_fixed_assets.fixed_asset_id) AS linked_assets_count,
                 COALESCE(SUM(inventory_session_fixed_assets.quantity), 0) AS linked_assets_quantity_total
             FROM inventory_sessions
@@ -2503,7 +2542,8 @@ def create_inventory_session(
                 inventory_sessions.date_from,
                 inventory_sessions.date_to,
                 inventory_sessions.status,
-                inventory_sessions.responsible_person
+                inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id
             """,
             (session_id,),
         )
@@ -2515,13 +2555,13 @@ def update_inventory_session(
     date_from: str,
     date_to: str,
     status: str,
-    responsible_person: str,
     linked_assets: Sequence[tuple[str, int]] | None = None,
     notes: str = "",
     completion_reason: str = "",
     cancellation_reason: str = "",
     actor_user_id: int | None = None,
     location_id: str | None | object = KEEP_LOCATION,
+    responsible_person_id: str | object = KEEP_PERSON,
 ) -> sqlite3.Row | None:
     """Save a session.
 
@@ -2529,6 +2569,7 @@ def update_inventory_session(
     session's assets; None keeps them and their counts. Leave out
     ``location_id`` to keep the active location; a different one (None for
     no location) becomes active and is added to the location history.
+    Leave out ``responsible_person_id`` to keep the responsible person.
     """
     if status not in INVENTORY_SESSION_STATUSES:
         raise ValueError(f"Invalid status: {status!r}")
@@ -2545,7 +2586,9 @@ def update_inventory_session(
                 started_by_user_id,
                 completed_by_user_id,
                 cancelled_by_user_id,
-                location_id
+                location_id,
+                responsible_person,
+                responsible_person_id
             FROM inventory_sessions
             WHERE id = ?
             """,
@@ -2560,6 +2603,13 @@ def update_inventory_session(
             # A session may keep a location that was deleted later; a new one must exist.
             _require_active_location(connection, location_id)
             _record_active_location(connection, session_id, location_id, actor_user_id, now_text)
+
+        person_name = existing["responsible_person"]
+        if responsible_person_id is KEEP_PERSON:
+            responsible_person_id = existing["responsible_person_id"]
+        elif responsible_person_id != existing["responsible_person_id"]:
+            # A closed session may keep a person who was deleted later; a new one must exist.
+            person_name = _require_responsible_person(connection, responsible_person_id)
 
         previous_status = str(existing["status"])
         started_at = existing["started_at"]
@@ -2595,6 +2645,7 @@ def update_inventory_session(
                 date_to = ?,
                 status = ?,
                 responsible_person = ?,
+                responsible_person_id = ?,
                 notes = ?,
                 completion_reason = ?,
                 cancellation_reason = ?,
@@ -2614,7 +2665,8 @@ def update_inventory_session(
                 date_from,
                 date_to,
                 status,
-                responsible_person.strip(),
+                person_name,
+                responsible_person_id,
                 notes.strip(),
                 completion_reason.strip(),
                 cancellation_reason.strip(),
@@ -2642,6 +2694,7 @@ def update_inventory_session(
                 inventory_sessions.date_to,
                 inventory_sessions.status,
                 inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id,
                 COUNT(inventory_session_fixed_assets.fixed_asset_id) AS linked_assets_count,
                 COALESCE(SUM(inventory_session_fixed_assets.quantity), 0) AS linked_assets_quantity_total
             FROM inventory_sessions
@@ -2653,7 +2706,8 @@ def update_inventory_session(
                 inventory_sessions.date_from,
                 inventory_sessions.date_to,
                 inventory_sessions.status,
-                inventory_sessions.responsible_person
+                inventory_sessions.responsible_person,
+                inventory_sessions.responsible_person_id
             """,
             (session_id,),
         )

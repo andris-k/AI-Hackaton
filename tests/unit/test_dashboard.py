@@ -31,12 +31,12 @@ def _asset(category: str, name: str, quantity: int, value: float, *, location_id
 
 def _session(status: str, linked: list[tuple[str, int]], location_id=None) -> str:
     session_id = str(db.create_inventory_session(
-        date_from="2026-11-01", date_to="2026-11-30", responsible_person="Jane", location_id=location_id,
+        date_from="2026-11-01", date_to="2026-11-30", responsible_person_id=person_id("Jane"), location_id=location_id,
     )["id"])
     for step in (["Active"] if status == "Active" else ["Active", status]):
         db.update_inventory_session(
             session_id=session_id, date_from="2026-11-01", date_to="2026-11-30", status=step,
-            responsible_person="Jane", linked_assets=linked,
+            responsible_person_id=person_id("Jane"), linked_assets=linked,
         )
     return session_id
 

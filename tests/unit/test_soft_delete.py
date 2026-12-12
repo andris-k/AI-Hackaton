@@ -10,6 +10,7 @@ import sqlite3
 import pytest
 
 from app import db
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +25,7 @@ def _asset(category_id: str, name: str = "Laptop", quantity: int = 2) -> sqlite3
         category_id=category_id,
         quantity=quantity,
         initial_value=100.0,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         registration_date="2026-01-01",
     )
 
@@ -62,7 +63,7 @@ def test_deleted_asset_cannot_be_updated():
         category_id=category["id"],
         quantity=5,
         initial_value=1.0,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         registration_date="2026-01-01",
     )
 

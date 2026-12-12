@@ -61,8 +61,14 @@
             </div>
             <div class="asset-form-row">
                 <div>
-                    <label for="responsible_person">Responsible person</label>
-                    <input id="responsible_person" name="responsible_person" type="text" maxlength="100" value="{{ fixed_asset.responsible_person }}" required />
+                    <label for="responsible_person_id">Responsible person</label>
+                    <select id="responsible_person_id" name="responsible_person_id" required>
+                        <option value="">Select person</option>
+                        {% for person in persons %}
+                        <option value="{{ person.id }}" {% if person.id == selected_person_id %}selected{% endif %}>{{ person.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if not persons %}<p style="margin: 5px 0 0; color: var(--muted); font-size: 0.8rem;">No responsible persons yet. <a href="/responsible-persons">Add one first</a></p>{% endif %}
                 </div>
                 <div>
                     <label for="registration_date">Registration date</label>

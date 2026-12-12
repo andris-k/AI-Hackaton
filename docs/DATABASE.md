@@ -20,6 +20,7 @@ erDiagram
     users |o--o{ inventory_sessions : "created / started / completed / cancelled / last edited by"
     fixed_asset_categories ||--o{ fixed_assets : "classifies"
     locations |o--o{ fixed_assets : "holds"
+    responsible_persons |o--o{ fixed_assets : "responsible for"
     locations |o--o{ inventory_sessions : "active in"
     inventory_sessions ||--o{ inventory_session_locations : "location history"
     inventory_session_fixed_assets ||--o{ inventory_session_counts : "counted per location"
@@ -60,11 +61,17 @@ erDiagram
         TEXT category "copy of category name"
         INTEGER quantity
         REAL initial_value
-        TEXT responsible_person
+        TEXT responsible_person "copy of person's name"
+        TEXT responsible_person_id FK
         TEXT registration_date
         TEXT image_path
         TEXT deleted_at
         TEXT location_id FK
+    }
+    responsible_persons {
+        TEXT id PK "UUID"
+        TEXT name
+        TEXT deleted_at
     }
     locations {
         TEXT id PK "UUID"
@@ -179,15 +186,18 @@ Category names are unique among categories that are not deleted, ignoring case. 
 | `category` | TEXT | Copy of the category name, max 100 characters. See below |
 | `quantity` | INTEGER | Default 1, must be ≥ 0 |
 | `initial_value` | REAL | Required |
-| `responsible_person` | TEXT | Required, max 100 characters |
+| `responsible_person` | TEXT | Copy of the responsible person's name, max 100 characters. See below |
+| `responsible_person_id` | TEXT | → `responsible_persons.id`. Required by the app; `NULL` only on older assets that had no name, or on deleted ones. Indexed |
 | `registration_date` | TEXT | `YYYY-MM-DD` |
 | `image_path` | TEXT | Relative to the uploads folder, e.g. `fixed-assets/<uuid>.jpg`. Optional |
 | `deleted_at` | TEXT | Set on logical delete, otherwise `NULL`. Indexed |
 | `location_id` | TEXT | → `locations.id`. Optional. Indexed |
 
-`import_fixed_assets` adds many assets in one transaction, all or none. It matches categories and locations by name, ignoring case, and creates the missing ones. The CSV file is read and every row is checked first (`app/services/asset_import_service.py`). Between the preview and the confirmation, the upload waits in the system temp folder (`asset-registry-imports`), not in the public uploads folder, and is deleted after an hour.
+`import_fixed_assets` adds many assets in one transaction, all or none. It matches categories, locations and responsible persons by name, ignoring case, and creates the missing ones. The CSV file is read and every row is checked first (`app/services/asset_import_service.py`). Between the preview and the confirmation, the upload waits in the system temp folder (`asset-registry-imports`), not in the public uploads folder, and is deleted after an hour.
 
 The `category` column comes from an older version of the schema, where categories were free text. It is still filled on insert and update, and it is updated when a category is renamed. Queries read `COALESCE(fixed_asset_categories.name, fixed_assets.category)`, so the linked category's name wins.
+
+`responsible_person` works the same way: it was free text in older versions, and is now a copy of the linked person's name, written on insert and update and whenever the person is renamed. Queries read the copy.
 
 ### `locations`
 
@@ -202,6 +212,20 @@ Where assets are kept, such as a room, building or site. Managed on the Location
 Like categories, names are unique among locations that are not deleted, ignoring case (`ux_locations_active_name` on `lower(name) WHERE deleted_at IS NULL`). Unlike categories, a location is optional on an asset.
 
 The fixed assets list can be filtered by location names. The filter value `(none)` (`NO_LOCATION_FILTER` in `app/db.py`) matches assets without a location.
+
+### `responsible_persons`
+
+The people fixed assets are assigned to. Managed on the Responsible persons page (`/responsible-persons`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | UUID |
+| `name` | TEXT | Required, max 100 characters |
+| `deleted_at` | TEXT | Set on logical delete, otherwise `NULL` |
+
+Names are unique among people who are not deleted, ignoring case and extra spaces. The app compares them in Python (`_person_key` in `app/db.py`), because SQLite's `lower()` only handles ASCII and would treat "Jānis" and "JĀNIS" as two people. `ux_responsible_persons_active_name` on `lower(name) WHERE deleted_at IS NULL` is a second guard.
+
+The responsible person of an inventory session is free text and not linked to this table.
 
 ### `inventory_sessions`
 
@@ -294,7 +318,7 @@ Who did what. Written through `audit()` in `app/logging_config.py`. See [Logging
 | `created_at` | TEXT | ISO 8601 UTC, seconds precision. Indexed |
 | `event` | TEXT | E.g. `asset.deleted`, `auth.login_failed`. Indexed |
 | `actor` | TEXT | Email of the user, if any. Indexed |
-| `entity_type` | TEXT | `asset`, `category`, `location`, `inventory_session` or `user`, taken from the event prefix |
+| `entity_type` | TEXT | `asset`, `category`, `location`, `responsible_person`, `inventory_session` or `user`, taken from the event prefix |
 | `entity_id` | TEXT | ID of the affected record. Indexed together with `entity_type` |
 | `request_id` | TEXT | Matches the `X-Request-ID` header and the request's log lines |
 | `details` | TEXT | JSON object with the event's fields. Defaults to `{}` |
@@ -303,18 +327,18 @@ When `AUDIT_RETENTION_DAYS` is set, events older than that are deleted at startu
 
 ## Logical deletion
 
-Fixed assets, categories and locations are never removed from the table. Deleting one sets `deleted_at` to the current UTC time. This keeps inventory sessions and their reports complete after an asset, category or location is deleted.
+Fixed assets, categories, locations and responsible persons are never removed from the table. Deleting one sets `deleted_at` to the current UTC time. This keeps inventory sessions and their reports complete after one of them is deleted.
 
 * Lists, counts, reports, filters and pickers only show rows where `deleted_at IS NULL`.
 * `get_fixed_asset_by_id` also returns deleted assets, so inventory session pages can still show them. `get_fixed_asset_category_by_id` does not.
-* A category or location cannot be deleted while assets that are not deleted still use it.
-* A deleted asset cannot be edited, and a deleted category or location cannot be assigned to an asset or a new session. A session keeps a location that is deleted later.
+* A category, location or responsible person cannot be deleted while assets that are not deleted still use it.
+* A deleted asset cannot be edited, and a deleted category, location or responsible person cannot be assigned to an asset or a new session. A session keeps a location that is deleted later.
 
 Users and inventory sessions are deleted for real.
 
 ## Conventions
 
-* **IDs.** Domain records (categories, locations, assets, inventory sessions) use UUID strings. Auth tables and `audit_events` use integer auto-increment IDs.
+* **IDs.** Domain records (categories, locations, responsible persons, assets, inventory sessions) use UUID strings. Auth tables and `audit_events` use integer auto-increment IDs.
 * **Dates and times.** Stored as text. Dates are `YYYY-MM-DD`. Timestamps written by the app are ISO 8601 in UTC, e.g. `2026-11-20T09:15:00.123456+00:00`. Columns that default to `CURRENT_TIMESTAMP` use SQLite's format instead (`2026-11-20 09:15:00`, also UTC).
 * **Foreign keys.** Turned on for every connection (`PRAGMA foreign_keys = ON`).
 * **Transactions.** Every `app/db.py` function opens its own connection with `db_session()`, which commits on success, rolls back on error and closes the connection.
@@ -325,11 +349,12 @@ Users and inventory sessions are deleted for real.
 There is no migration tool. On startup, `auth_service.initialize_defaults()` runs:
 
 1. `initialize_database()` (`app/db.py`). Creates missing tables and indexes with `CREATE ... IF NOT EXISTS`, then brings older databases up to date:
-   * adds missing columns with `ALTER TABLE ... ADD COLUMN` after checking `PRAGMA table_info`: the approval and admin columns of `users`; `fixed_assets.category_id`, `quantity`, `image_path`, `deleted_at`, `location_id`; the audit, reason and `location_id` columns of `inventory_sessions`;
+   * adds missing columns with `ALTER TABLE ... ADD COLUMN` after checking `PRAGMA table_info`: the approval and admin columns of `users`; `fixed_assets.category_id`, `quantity`, `image_path`, `deleted_at`, `location_id`, `responsible_person_id`; the audit, reason and `location_id` columns of `inventory_sessions`;
    * creates `inventory_session_counts` and `inventory_session_locations` (`_create_session_location_tables`), after the links table's own migration below. On first creation each counted link gets one count at its session's location, and each session with a location gets it as the first history entry (dated when the session started);
    * rebuilds `inventory_session_fixed_assets` to add `expected_quantity` and allow a quantity of 0 (`_migrate_inventory_session_fixed_assets_for_counts`). Links in sessions that were already started get the asset's quantity at the time of the migration as their expected quantity, because the quantity when they started was never stored;
    * fills empty `created_at`, `updated_at` and `last_edited_at` on inventory sessions;
    * rebuilds `fixed_asset_categories` without its old `UNIQUE(name)` constraint, which SQLite cannot drop in place (`_migrate_fixed_asset_categories_for_soft_delete`);
+   * links assets that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
    * creates a category for each free-text `fixed_assets.category` value and sets `category_id` where it is missing.
 2. `initialize_audit_storage()`. Creates `audit_events` and its indexes.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).

@@ -14,6 +14,7 @@ from app import db
 from app.services import asset_labels_service as labels
 from app.services.inventory_sessions_service import count_message, is_stale, parse_asset_code
 from app.views import pages
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +35,7 @@ def _asset(category_id: str, name: str = "Laptop", quantity: int = 3, location_i
             category_id=category_id,
             quantity=quantity,
             initial_value=10.0,
-            responsible_person="Jane",
+            responsible_person_id=person_id("Jane"),
             registration_date="2026-01-01",
             location_id=location_id,
         )["id"]

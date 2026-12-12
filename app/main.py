@@ -22,6 +22,7 @@ from app.routers.categories import router as categories_router
 from app.routers.fixed_assets import router as fixed_assets_router
 from app.routers.inventory_sessions import router as inventory_sessions_router
 from app.routers.locations import router as locations_router
+from app.routers.responsible_persons import router as responsible_persons_router
 from app.repositories import audit_repository  # noqa: E402
 from app.services import auth_service
 from app.static_assets import stylesheet_url  # noqa: E402
@@ -147,6 +148,7 @@ app.include_router(asset_import_router)
 app.include_router(fixed_assets_router)
 app.include_router(categories_router)
 app.include_router(locations_router)
+app.include_router(responsible_persons_router)
 app.include_router(inventory_sessions_router)
 app.include_router(audit_router)
 app.include_router(analytics_router)

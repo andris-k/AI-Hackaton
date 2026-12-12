@@ -93,14 +93,17 @@ def validate_asset_form(
     name: str,
     category_id: str,
     quantity: int,
-    responsible_person: str,
+    responsible_person_id: str,
     registration_date: str,
 ) -> str | None:
-    if len(name) > MAX_TEXT_LEN or len(responsible_person) > MAX_TEXT_LEN:
-        return "Name and ResponsiblePerson must be 100 characters or less."
+    if len(name) > MAX_TEXT_LEN:
+        return "Name must be 100 characters or less."
 
     if not category_id.strip():
         return "Category is required."
+
+    if not responsible_person_id.strip():
+        return "Responsible person is required."
 
     if quantity < 0:
         return "Quantity must be zero or greater."
@@ -119,7 +122,7 @@ def build_asset_form_data(
     category_id: str,
     quantity: int | str,
     initial_value: float,
-    responsible_person: str,
+    responsible_person_id: str,
     registration_date: str,
     location_id: str = "",
 ) -> dict[str, str]:
@@ -129,7 +132,7 @@ def build_asset_form_data(
         "location_id": location_id,
         "quantity": str(quantity),
         "initial_value": str(initial_value),
-        "responsible_person": responsible_person,
+        "responsible_person_id": responsible_person_id,
         "registration_date": registration_date,
     }
 
@@ -145,6 +148,13 @@ def validate_location_name(name: str) -> tuple[str, str | None]:
     normalized = name.strip()
     if not normalized or len(normalized) > MAX_TEXT_LEN:
         return normalized, "Location name is required and must be 100 characters or less."
+    return normalized, None
+
+
+def validate_responsible_person_name(name: str) -> tuple[str, str | None]:
+    normalized = " ".join(name.split())
+    if not normalized or len(normalized) > MAX_TEXT_LEN:
+        return normalized, "Name is required and must be 100 characters or less."
     return normalized, None
 
 

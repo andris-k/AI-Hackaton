@@ -68,8 +68,8 @@ def _delete_uploaded_image(image_path: str | None) -> None:
 
 
 def _missing_reference(error: ValueError) -> str:
-    """'location' or 'category', from the repository's "... not found." error."""
-    return "location" if str(error).startswith("Location") else "category"
+    """'location', 'responsible person' or 'category', from the repository's "... not found." error."""
+    return str(error).removesuffix(" not found.").lower()
 
 
 def _render_deleted_asset_not_editable(current_email: str, fixed_asset_id: str) -> HTMLResponse:
@@ -370,7 +370,7 @@ def edit_fixed_asset_route(
     category_id: str = Form(...),
     quantity: int = Form(...),
     initial_value: float = Form(...),
-    responsible_person: str = Form(...),
+    responsible_person_id: str = Form(default=""),
     registration_date: str = Form(...),
     location_id: str = Form(default=""),
     image: UploadFile | None = File(default=None),
@@ -433,7 +433,7 @@ def edit_fixed_asset_route(
         name=name,
         category_id=category_id,
         quantity=quantity,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id,
         registration_date=registration_date,
     )
     if form_error:
@@ -472,7 +472,7 @@ def edit_fixed_asset_route(
             category_id=category_id.strip(),
             quantity=quantity,
             initial_value=initial_value,
-            responsible_person=responsible_person.strip(),
+            responsible_person_id=responsible_person_id.strip(),
             registration_date=registration_date,
             image_path=image_path_to_save,
             location_id=assets_service.optional_id(location_id),
@@ -582,7 +582,7 @@ def create_fixed_asset_route(
     category_id: str = Form(...),
     quantity: int = Form(...),
     initial_value: float = Form(...),
-    responsible_person: str = Form(...),
+    responsible_person_id: str = Form(default=""),
     registration_date: str = Form(...),
     location_id: str = Form(default=""),
     image: UploadFile | None = File(default=None),
@@ -620,7 +620,7 @@ def create_fixed_asset_route(
         name=name,
         category_id=category_id,
         quantity=quantity,
-        responsible_person=responsible_person,
+        responsible_person_id=responsible_person_id,
         registration_date=registration_date,
     )
     if form_error:
@@ -634,7 +634,7 @@ def create_fixed_asset_route(
                 category_id=category_id,
                 quantity=quantity,
                 initial_value=initial_value,
-                responsible_person=responsible_person,
+                responsible_person_id=responsible_person_id,
                 registration_date=registration_date,
                 location_id=location_id,
             ),
@@ -657,7 +657,7 @@ def create_fixed_asset_route(
                     category_id=category_id,
                     quantity=quantity,
                     initial_value=initial_value,
-                    responsible_person=responsible_person,
+                    responsible_person_id=responsible_person_id,
                     registration_date=registration_date,
                     location_id=location_id,
                 ),
@@ -672,7 +672,7 @@ def create_fixed_asset_route(
             category_id=category_id.strip(),
             quantity=quantity,
             initial_value=initial_value,
-            responsible_person=responsible_person.strip(),
+            responsible_person_id=responsible_person_id.strip(),
             registration_date=registration_date,
             image_path=uploaded_image_path,
             location_id=assets_service.optional_id(location_id),
@@ -690,7 +690,7 @@ def create_fixed_asset_route(
                 category_id=category_id,
                 quantity=quantity,
                 initial_value=initial_value,
-                responsible_person=responsible_person,
+                responsible_person_id=responsible_person_id,
                 registration_date=registration_date,
                 location_id=location_id,
             ),

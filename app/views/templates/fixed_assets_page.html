@@ -79,7 +79,12 @@
                 <div class="asset-form-row">
                     <div>
                         <label for="filter_responsible_person">Responsible person</label>
-                        <input id="filter_responsible_person" name="responsible_person" type="search" value="{{ filters.responsible_person }}" />
+                        <select id="filter_responsible_person" name="responsible_person">
+                            <option value="">Anyone</option>
+                            {% for person_name in person_filter_options %}
+                            <option value="{{ person_name }}" {% if person_name == filters.responsible_person %}selected{% endif %}>{{ person_name }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                     <div>
                         <label for="filter_registration_date_from">Registered from</label>

@@ -10,6 +10,7 @@ import sqlite3
 import pytest
 
 from app import db
+from tests.helpers import person_id
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +26,7 @@ def _asset(name: str = "Laptop", quantity: int = 5) -> str:
         category_id=category["id"],
         quantity=quantity,
         initial_value=100.0,
-        responsible_person="Jane",
+        responsible_person_id=person_id("Jane"),
         registration_date="2026-01-01",
     )
     return str(asset["id"])
@@ -39,7 +40,7 @@ def _set_asset_quantity(asset_id: str, quantity: int) -> None:
         category_id=asset["category_id"],
         quantity=quantity,
         initial_value=asset["initial_value"],
-        responsible_person=asset["responsible_person"],
+        responsible_person_id=asset["responsible_person_id"],
         registration_date=asset["registration_date"],
     )
 

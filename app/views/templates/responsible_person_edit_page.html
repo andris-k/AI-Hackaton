@@ -1,0 +1,27 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>Edit responsible person</h2>
+                <p class="page-context">The new name shows on every asset assigned to this person. To hand assets over to someone else, edit the assets instead.</p>
+            </div>
+            <div class="page-actions">
+                <a href="/responsible-persons">← Back to responsible persons</a>
+            </div>
+        </div>
+
+        <section class="section-card">
+            <form method="post" action="/responsible-persons/{{ person.id }}/edit">
+                <div class="field">
+                    <label for="person_name">Name</label>
+                    <input id="person_name" name="name" type="text" maxlength="100" value="{{ person.name }}" required />
+                </div>
+                <p class="mono" style="margin: 0 0 14px;">Id {{ person.id }}</p>
+                <div class="button-row">
+                    <button type="submit">Save</button>
+                    <a href="/responsible-persons">Cancel</a>
+                </div>
+            </form>
+        </section>
+    </section>
+</div>

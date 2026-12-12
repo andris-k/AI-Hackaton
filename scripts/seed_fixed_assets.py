@@ -10,7 +10,12 @@ import random
 import uuid
 from datetime import date, timedelta
 
-from app.db import _get_or_create_fixed_asset_category_id, db_session, initialize_database
+from app.db import (
+    _get_or_create_fixed_asset_category_id,
+    _link_responsible_persons,
+    db_session,
+    initialize_database,
+)
 
 # category -> (item names, models/variants, unit value range, quantity range)
 CATALOG: dict[str, tuple[list[str], list[str], tuple[int, int], tuple[int, int]]] = {
@@ -117,6 +122,7 @@ def main() -> None:
                 for cat, name, qty, value, person, registered in records
             ],
         )
+        _link_responsible_persons(connection)
     print(f"Inserted {len(records)} fixed assets across {len(CATALOG)} categories.")
 
 

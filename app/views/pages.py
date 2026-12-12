@@ -138,7 +138,8 @@ def render_page(
     head = _HEAD.format(stylesheet_url=stylesheet_url(), title=escape(page_title))
 
     if current_email:
-        if 'class="page-header"' not in content:
+        # Pages with their own header may add classes to it, so only the start is compared.
+        if 'class="page-header' not in content:
             content = f"""
                 <div class="page-header">
                     <div>

@@ -9,6 +9,8 @@
 # Local data must never end up in an image.
 app.db
 app.db*
+tenants.db*
+tenants
 *.db
 app/uploads
 

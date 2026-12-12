@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Cookie, File, Form, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from app import config
+from app import config, tenancy
 from app.logging_config import audit, diff_fields
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repo
@@ -28,8 +29,12 @@ router = APIRouter()
 _AUDITED_ASSET_FIELDS = (
     "name", "category", "location", "quantity", "initial_value", "responsible_person", "registration_date",
 )
-_UPLOADS_ROOT = config.uploads_dir()
-_FIXED_ASSET_UPLOAD_DIR = _UPLOADS_ROOT / "fixed-assets"
+_IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(png|jpg|jpeg|gif|webp)$")
+
+
+def _uploads_root() -> Path:
+    """The active tenant's uploads folder."""
+    return tenancy.uploads_dir(tenancy.require().id)
 
 
 def _save_fixed_asset_image(image: UploadFile) -> tuple[str | None, str | None]:
@@ -48,8 +53,9 @@ def _save_fixed_asset_image(image: UploadFile) -> tuple[str | None, str | None]:
 
     extension = Path(raw_filename).suffix.lower()
     stored_name = f"{uuid4().hex}{extension}"
-    _FIXED_ASSET_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    target_path = _FIXED_ASSET_UPLOAD_DIR / stored_name
+    folder = _uploads_root() / "fixed-assets"
+    folder.mkdir(parents=True, exist_ok=True)
+    target_path = folder / stored_name
     target_path.write_bytes(content)
     return f"fixed-assets/{stored_name}", None
 
@@ -59,9 +65,9 @@ def _delete_uploaded_image(image_path: str | None) -> None:
     if not normalized_path:
         return
 
-    target_path = (_UPLOADS_ROOT / normalized_path).resolve()
-    uploads_root = _UPLOADS_ROOT.resolve()
-    if not str(target_path).startswith(str(uploads_root)):
+    uploads_root = _uploads_root().resolve()
+    target_path = (uploads_root / normalized_path).resolve()
+    if not target_path.is_relative_to(uploads_root):
         return
     if target_path.exists() and target_path.is_file():
         target_path.unlink()
@@ -175,6 +181,18 @@ def _labels_response(assets: list[object], request: Request) -> Response:
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/uploads/fixed-assets/{filename}", include_in_schema=False)
+def fixed_asset_image(filename: str, session_token: str | None = Cookie(default=None)) -> Response:
+    """An asset's image, only for users of the tenant that uploaded it."""
+    if auth_service.current_user(session_token) is None or not _IMAGE_NAME.match(filename):
+        return Response("Image not found.", status_code=404, media_type="text/plain")
+    path = _uploads_root() / "fixed-assets" / filename
+    if not path.is_file():
+        return Response("Image not found.", status_code=404, media_type="text/plain")
+    # Names are never reused, but only this browser may keep a copy.
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/fixed-assets/labels.pdf")

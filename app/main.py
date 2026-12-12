@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config
+from app import config, tenancy
 from app.db import db_session
 from app.logging_config import configure_logging, mask_path, start_request_context
 
@@ -23,8 +23,9 @@ from app.routers.fixed_assets import router as fixed_assets_router
 from app.routers.inventory_sessions import router as inventory_sessions_router
 from app.routers.locations import router as locations_router
 from app.routers.responsible_persons import router as responsible_persons_router
+from app.routers.tenants import router as tenants_router
 from app.repositories import audit_repository  # noqa: E402
-from app.services import auth_service
+from app.services import auth_service, tenant_service
 from app.static_assets import stylesheet_url  # noqa: E402
 
 _IS_PRODUCTION = config.is_production()
@@ -62,7 +63,9 @@ def startup() -> None:
     auth_service.initialize_defaults()
     retention_days = config.audit_retention_days()
     if retention_days:
-        removed = audit_repository.delete_events_older_than(retention_days)
+        removed = sum(
+            audit_repository.delete_events_older_than(retention_days) for _ in tenant_service.each_tenant()
+        )
         if removed:
             _logger.info("Removed old audit events", extra={"removed": removed, "retention_days": retention_days})
     _logger.info(
@@ -83,6 +86,7 @@ async def request_logging(request: Request, call_next):
     incoming_id = request.headers.get("x-request-id", "")
     request_id = incoming_id if _REQUEST_ID_PATTERN.match(incoming_id) else uuid.uuid4().hex[:12]
     context = start_request_context(request_id)
+    tenancy.activate(None)  # set by auth_service.current_user once the login is checked
     path = request.url.path
     started = time.perf_counter()
 
@@ -129,7 +133,7 @@ def healthz() -> JSONResponse:
     """For container health checks and load balancers: 200 when the database
     answers, 503 when it doesn't. Needs no login and shows no data."""
     try:
-        with db_session() as connection:
+        with tenancy.use(tenancy.Tenant(tenancy.DEFAULT_TENANT_ID, "")), db_session() as connection:
             connection.execute("SELECT 1").fetchone()
     except Exception:
         _error_logger.exception("Health check failed")
@@ -151,6 +155,6 @@ app.include_router(locations_router)
 app.include_router(responsible_persons_router)
 app.include_router(inventory_sessions_router)
 app.include_router(audit_router)
+app.include_router(tenants_router)
 app.include_router(analytics_router)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
-app.mount("/uploads", StaticFiles(directory=str(_UPLOADS_DIR)), name="uploads")

@@ -1,15 +1,45 @@
 # Database
 
-The app stores all its data in one SQLite file. Uploaded asset images are stored on disk in a separate folder. The database only holds their paths.
+The app stores each tenant's data in its own SQLite file, described below, plus a small central file with the list of tenants. Uploaded asset images are stored on disk in a separate folder. The database only holds their paths.
 
 | | |
 |---|---|
-| File | `app.db` in the project folder, or the path in `DATABASE_PATH` |
-| Images | `app/uploads/fixed-assets/`, or `UPLOADS_DIR/fixed-assets/` |
+| Main tenant | `app.db` in the project folder, or the path in `DATABASE_PATH` |
+| Other tenants | `tenants/<tenant id>.db` in the same folder |
+| List of tenants | `tenants.db` in the same folder |
+| Images | `app/uploads/fixed-assets/`, or `UPLOADS_DIR/fixed-assets/`; other tenants `UPLOADS_DIR/tenants/<tenant id>/fixed-assets/` |
 | Schema code | `app/db.py`, plus `app/repositories/audit_repository.py` for `audit_events` |
 | Access | Raw `sqlite3` with parameterized SQL. No ORM |
 
-To back up the app, copy both the database file and the uploads folder.
+To back up the app, copy all the database files and the uploads folder.
+
+## Tenants
+
+Every tenant's database has the same tables, its own users included. No table has a tenant column: which tenant a row belongs to follows from the file it is in.
+
+* `app/tenancy.py` holds the active tenant of the current request. `get_connection()` in `app/db.py` opens that tenant's file, and raises `NoActiveTenantError` when no tenant is active.
+* `auth_service.current_user` makes a tenant active, after finding the login token in that tenant's database. Every request starts without one.
+* The login cookie and password reset links are `<tenant id>.<token>`. The first part only says which database to look in. Cookies from before tenants have no tenant part and mean the main tenant.
+* Code outside a request, such as scripts and startup, chooses a tenant with `with tenancy.use(tenant):` or `tenant_service.each_tenant()`.
+* If a tenant's file is missing, the app logs an error and refuses to open it, instead of starting an empty one.
+
+The central file, `tenants.db` (`app/repositories/tenants_repository.py`), has two tables:
+
+| `tenants` | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | `default` for the main tenant, otherwise a random hex string |
+| `name` | TEXT | Unique ignoring case, max 100 characters |
+| `status` | TEXT | `active` or `suspended` |
+| `join_code` | TEXT | Unique, random. The secret part of the join link |
+| `created_at` | TEXT | |
+| `activated_at` | TEXT | When the first administrator chose a password. Until then a new invitation can be created |
+
+| `tenant_logins` | Type | Notes |
+|---|---|---|
+| `email` | TEXT PK | Lower case. The primary key keeps an email in one tenant |
+| `tenant_id` | TEXT | → `tenants.id`, `ON DELETE CASCADE` |
+
+`tenant_logins` tells the login form which database to check; the accounts themselves are in the tenants' databases. It is brought in line with them at every start.
 
 ## Tables
 
@@ -349,7 +379,7 @@ Users and inventory sessions are deleted for real.
 
 ## Schema setup and migrations
 
-There is no migration tool. On startup, `auth_service.initialize_defaults()` runs:
+There is no migration tool. On startup, `auth_service.initialize_defaults()` creates or upgrades `tenants.db` and then runs these steps for every tenant (3 and 4 only for the main one):
 
 1. `initialize_database()` (`app/db.py`). Creates missing tables and indexes with `CREATE ... IF NOT EXISTS`, then brings older databases up to date:
    * adds missing columns with `ALTER TABLE ... ADD COLUMN` after checking `PRAGMA table_info`: the approval and admin columns of `users`; `fixed_assets.category_id`, `quantity`, `image_path`, `deleted_at`, `location_id`, `responsible_person_id`; the audit, reason, `location_id` and `responsible_person_id` columns of `inventory_sessions`;
@@ -368,6 +398,6 @@ All steps can run any number of times. To change the schema, update the `CREATE 
 ## Working with the database
 
 * **Test data.** `python -m scripts.seed_fixed_assets [count] [--seed N]` adds generated fixed assets (1000 by default).
-* **Tests.** Set `DATABASE_PATH` to a temporary file (see `tests/unit/test_soft_delete.py`).
+* **Tests.** Set `DATABASE_PATH` to a temporary file (see `tests/unit/test_soft_delete.py`). `tests/conftest.py` makes the main tenant active. `tests/unit/test_tenants.py` requests every page and action of the app as another tenant; new routes are included by themselves.
 * **Inspecting.** `sqlite3 app.db` and then `.schema` shows the current schema.
-* **Starting over.** Stop the app and delete `app.db`. It is created again on the next start.
+* **Starting over.** Stop the app and delete `app.db`, `tenants.db` and the `tenants` folder. It is created again on the next start.

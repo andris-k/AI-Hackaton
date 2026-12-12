@@ -17,6 +17,9 @@ The project now uses a modular monolith layering:
 * `app/routers/categories.py` - fixed asset category HTTP routes
 * `app/routers/locations.py` - location HTTP routes (`/locations`)
 * `app/routers/responsible_persons.py` - responsible person HTTP routes (`/responsible-persons`)
+* `app/routers/tenants.py` - tenant management for platform administrators (`/tenants`)
+* `app/tenancy.py` - which tenant a request works for, and where its database and images are
+* `app/services/tenant_service.py` - creating, renaming and suspending tenants, and setting up their storage
 * `app/routers/asset_import.py` - CSV import of fixed assets (`/fixed-assets/import`)
 * `app/services/asset_import_service.py` - reading and checking import files
 * `app/views/pages.py` - server-rendered HTML page helpers
@@ -28,6 +31,7 @@ The project now uses a modular monolith layering:
 * `app/repositories/fixed_assets_repository.py` - fixed asset and category data access abstraction
 * `app/repositories/locations_repository.py` - location data access abstraction
 * `app/repositories/responsible_persons_repository.py` - responsible person data access abstraction
+* `app/repositories/tenants_repository.py` - the central database: tenants, and which tenant each email logs in to
 * `app/db.py` - SQLite schema management and lower-level DB operations
 * `app/config.py` - environment-based settings (production mode, storage paths, admin account, email)
 * `app/services/email_service.py` - sends password reset emails over SMTP
@@ -117,7 +121,10 @@ Submitted credentials are checked against the SQLite database, and successful lo
 ## Auth routes
 
 * `/` - login or dashboard, depending on session state
-* `/register` - create a new user account
+* `/join/{join_code}` - create an account with the tenant that shared this link
+* `/register` - the same form, asking for the join code
+* `/tenants` - platform administrators create, rename and suspend tenants
+* `/uploads/fixed-assets/{filename}` - an asset image, only for logged-in users of the tenant it belongs to
 * `/forgot-password` - generate a local password reset link
 * `/reset-password/{token}` - set a new password using a reset token
 * `/dashboard` - key numbers, active inventory sessions with progress and a Count button, a "Needs attention" list (accounts waiting for approval, sessions completed with differences in the last 30 days, assets without a location, sessions not started) and, for administrators, recent activity
@@ -166,7 +173,7 @@ Fixed assets page also supports filtering by:
 
 ## Database
 
-The app creates `app.db` automatically on startup and stores:
+The app creates `app.db` automatically on startup, and a database like it for every other tenant. Each stores:
 
 * users
 * hashed passwords
@@ -236,9 +243,21 @@ In production the app:
 * turns off the API docs at `/docs`, `/redoc` and `/openapi.json`;
 * hides the demo-credentials hint on the login page.
 
+### Tenants
+
+Several organizations (tenants) can use one installation. Each has its own users, fixed assets, categories, locations, responsible persons, inventory sessions, images and audit log, and can't see anything of the others.
+
+* **Separate storage.** Every tenant has its own database file and images folder. A login opens only its own tenant's file, so a query can't return another tenant's data. Code that runs without a logged-in tenant gets an error instead of data. See [docs/DATABASE.md](docs/DATABASE.md#tenants).
+* **The main tenant** is the database at `DATABASE_PATH`. An installation from before tenants continues as the main tenant, with nothing moved.
+* **Platform administrators** are the accounts named in `ADMIN_EMAIL` / `ADMIN_EMAILS`. They belong to the main tenant and see the Tenants page, where they create, rename and suspend tenants. They see a tenant's name, status and number of users, not its data.
+* **New tenant.** Enter its name and the first administrator's email. That person gets a link, valid for 7 days, to choose a password; it is emailed when SMTP is set up and otherwise shown once on the page to pass on. A new link can be created only until the tenant is first used.
+* **Joining.** A tenant's administrators share the join link on their Users page. Accounts created with it wait for approval by that tenant's administrators. A new link can replace it at any time.
+* **Suspending** logs the tenant's users out and blocks logins. The data is kept. There is no page for deleting a tenant.
+* An email address can belong to one tenant only.
+
 ### Accounts and administrators
 
-Anyone can request an account at `/register`, but new accounts are **pending**: they can't log in until an administrator approves them on the Users page (`/users`). Administrators see the number of waiting accounts next to Users in the sidebar, and are emailed about each new request when SMTP and `APP_BASE_URL` are set. Rejecting a request deletes it. This applies in development too.
+Anyone with a tenant's join link can request an account, but new accounts are **pending**: they can't log in until an administrator approves them on the Users page (`/users`). Administrators see the number of waiting accounts next to Users in the sidebar, and are emailed about each new request when SMTP and `APP_BASE_URL` are set. Rejecting a request deletes it. This applies in development too.
 
 Administrators can approve accounts, see the audit log and History sections, and reopen closed inventory sessions. Admin rights are stored in the database and managed on the Users page: administrators can make other users administrators or remove that again. Nobody can change their own rights, and the last administrator can't be removed.
 
@@ -251,11 +270,11 @@ All settings are environment variables. None are needed for local development.
 | Variable | Purpose | Default |
 |---|---|---|
 | `APP_ENV` | `production` turns on the production behaviour above | development |
-| `DATABASE_PATH` | SQLite file; put it on a persistent disk | `app.db` in the project folder |
+| `DATABASE_PATH` | SQLite file of the main tenant; put it on a persistent disk. `tenants.db` and the other tenants' databases (`tenants/`) are kept in the same folder | `app.db` in the project folder |
 | `UPLOADS_DIR` | Folder for asset images; put it on a persistent disk | `app/uploads` |
 | `ADMIN_EMAIL` | First admin account, created on startup if missing | — |
 | `ADMIN_PASSWORD` | Its password, at least 12 characters | — |
-| `ADMIN_EMAILS` | Comma-separated emails that are always administrators (made admin at every start, no approval needed). More administrators can be added on the Users page | `ADMIN_EMAIL` in production, `admin@example.com` in development |
+| `ADMIN_EMAILS` | Comma-separated emails that are always administrators of the main tenant and manage the tenants (made admin at every start, no approval needed). More administrators can be added on the Users page | `ADMIN_EMAIL` in production, `admin@example.com` in development |
 | `APP_BASE_URL` | Public URL used in emailed links and in the QR codes on asset labels, e.g. `https://assets.example.com` | — (labels use the URL the page was opened on) |
 | `SMTP_HOST` | Mail server for password reset emails | — (reset off in production) |
 | `SMTP_PORT` | Mail server port | `587` |
@@ -271,7 +290,7 @@ Password reset by email needs `SMTP_HOST`, `SMTP_FROM` and `APP_BASE_URL`.
 
 Set `APP_BASE_URL` before printing labels in production, so the QR codes keep working if the site is reached under another address. Scanning labels with a phone camera needs the site on HTTPS (or `localhost`) for the in-browser scanner; the camera app works with any address the phone can reach.
 
-Back up the database file and the uploads folder: they hold all the data.
+Back up the database file, `tenants.db` and the `tenants` folder next to it, and the uploads folder: together they hold all the data.
 
 ### Docker
 
@@ -280,7 +299,7 @@ Each merge to `master` that passes the tests publishes an image to GitHub Contai
 * `ghcr.io/andris-k/ai-hackaton:latest`, the newest version
 * `ghcr.io/andris-k/ai-hackaton:sha-<commit>`, one per commit, to pin a version or roll back
 
-The image runs in production mode (`APP_ENV=production`) and keeps everything under `/data`: the database (`/data/app.db`) and uploaded images (`/data/uploads`). Mount a volume there, or the data is lost when the container is replaced:
+The image runs in production mode (`APP_ENV=production`) and keeps everything under `/data`: the databases (`/data/app.db`, `/data/tenants.db` and `/data/tenants`) and uploaded images (`/data/uploads`). Mount a volume there, or the data is lost when the container is replaced:
 
 ```bash
 docker run -d --name asset-registry -p 8000:8000 \

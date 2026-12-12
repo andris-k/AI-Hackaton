@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, Cookie, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
+from app import tenancy
 from app.logging_config import audit, audit_many
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import locations_repository as locations_repo
@@ -31,7 +32,7 @@ _TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 def _pending_path(user_id: int, token: str) -> Path | None:
     if not _TOKEN_RE.match(token):
         return None
-    return _PENDING_DIR / f"{int(user_id)}-{token}.csv"
+    return _PENDING_DIR / f"{tenancy.require().id}-{int(user_id)}-{token}.csv"
 
 
 def _remove_old_pending_files() -> None:

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import config
+from app import config, tenancy
 
 PASSWORD_ITERATIONS = 210000
 SESSION_DURATION_HOURS = 24
@@ -22,8 +22,14 @@ def _utc_now_text() -> str:
 
 
 def get_connection() -> sqlite3.Connection:
-    database_path = config.database_path()
-    database_path.parent.mkdir(parents=True, exist_ok=True)
+    """Open the active tenant's database. Raises NoActiveTenantError without one."""
+    tenant = tenancy.require()
+    database_path = tenancy.database_path(tenant.id)
+    if tenant.is_default:
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+    elif not database_path.exists():
+        # SQLite would create an empty one and hide that the data is gone.
+        raise FileNotFoundError(f"The database of tenant {tenant.id} is missing.")
     connection = sqlite3.connect(database_path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -907,9 +913,9 @@ def delete_sessions_for_user(user_id: int) -> None:
         connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
-def create_password_reset_token(user_id: int) -> tuple[str, str]:
+def create_password_reset_token(user_id: int, hours: int = 1) -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=hours)
     expires_at_text = expires_at.isoformat()
 
     with db_session() as connection:
@@ -936,6 +942,15 @@ def get_password_reset_token(token: str) -> sqlite3.Row | None:
             (token, now_text),
         )
         return cursor.fetchone()
+
+
+def expire_password_reset_tokens(user_id: int) -> None:
+    """Make every unused reset link of the account invalid."""
+    with db_session() as connection:
+        connection.execute(
+            "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+            (_utc_now_text(), user_id),
+        )
 
 
 def mark_password_reset_token_used(token: str) -> None:

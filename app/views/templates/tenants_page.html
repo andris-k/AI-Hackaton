@@ -1,0 +1,72 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>Tenants</h2>
+                <p class="page-context">Organizations using this service. Each has its own users, assets, locations, people and inventory sessions, which other tenants, and you, can't see.</p>
+            </div>
+        </div>
+
+        {% if invitation %}
+        <section class="section-card" style="border-color: var(--accent-line);">
+            <h3>Send this link to {{ invitation.email }}</h3>
+            <p style="margin: 0 0 8px; color: var(--muted);">They choose their password there and become the tenant's administrator. The link works once, for 7 days, and is shown only now.</p>
+            <input type="text" readonly value="{{ invitation.link }}" aria-label="Invitation link" onfocus="this.select()" />
+        </section>
+        {% endif %}
+
+        <section class="section-card">
+            <h3>Add tenant</h3>
+            <form method="post" action="/tenants" class="session-form-row">
+                <div>
+                    <label for="tenant_name">Organization name</label>
+                    <input id="tenant_name" name="name" type="text" maxlength="100" value="{{ form.name }}" required />
+                </div>
+                <div>
+                    <label for="admin_email">First administrator's email</label>
+                    <input id="admin_email" name="admin_email" type="email" value="{{ form.admin_email }}" required />
+                </div>
+                <div><button type="submit">Create tenant</button></div>
+            </form>
+        </section>
+
+        <section class="section-card">
+            <h3>Existing tenants <span class="filter-count">{{ tenants | length }}</span></h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th style="width: 130px;">Status</th>
+                            <th class="numeric-cell" style="width: 100px;">Users</th>
+                            <th style="width: 160px;">Created</th>
+                            <th class="action-cell" style="width: 300px;"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tenant in tenants %}
+                        <tr>
+                            <td><strong>{{ tenant.name }}</strong>{% if tenant.is_default %} <span style="color: var(--muted);">(yours)</span>{% endif %}</td>
+                            <td>{% if tenant.suspended %}<span class="badge badge-deleted">Suspended</span>{% elif not tenant.activated %}Invited{% else %}Active{% endif %}</td>
+                            <td class="numeric-cell">{{ tenant.users_count }}</td>
+                            <td>{{ tenant.created_at | short_time }}</td>
+                            <td class="action-cell">
+                                <a href="/tenants/{{ tenant.id }}/edit">Rename</a>
+                                {% if not tenant.activated %}
+                                <form method="post" action="/tenants/{{ tenant.id }}/invite"><button type="submit">New invitation</button></form>
+                                {% endif %}
+                                {% if not tenant.is_default %}
+                                <form method="post" action="/tenants/{{ tenant.id }}/status"{% if not tenant.suspended %} onsubmit="return confirm('Suspend this tenant? Its users are logged out and can\'t log in. Its data is kept.');"{% endif %}>
+                                    <input type="hidden" name="suspend" value="{{ '' if tenant.suspended else '1' }}" />
+                                    <button type="submit">{{ "Reactivate" if tenant.suspended else "Suspend" }}</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </section>
+</div>

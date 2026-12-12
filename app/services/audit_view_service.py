@@ -14,6 +14,7 @@ AREAS: dict[str, str] = {
     "location": "Locations",
     "responsible_person": "Responsible persons",
     "inventory_session": "Inventory sessions",
+    "tenant": "Organization",
 }
 
 EVENT_LABELS: dict[str, str] = {
@@ -55,10 +56,16 @@ EVENT_LABELS: dict[str, str] = {
     "inventory_session.asset_removed": "Asset removed from session",
     "inventory_session.asset_restored": "Asset put back in session",
     "inventory_session.location_changed": "Active location changed",
+    "tenant.created": "Organization created",
+    "tenant.invited": "Administrator invited again",
+    "tenant.renamed": "Organization renamed",
+    "tenant.suspended": "Organization suspended",
+    "tenant.reactivated": "Organization reactivated",
+    "tenant.join_link_renewed": "New join link created",
 }
 
 _DANGER = {"auth.account_rejected", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted",
-           "responsible_person.deleted", "inventory_session.cancelled", "inventory_session.deleted"}
+           "responsible_person.deleted", "tenant.suspended", "inventory_session.cancelled", "inventory_session.deleted"}
 _SUCCESS = {"auth.account_approved", "asset.created", "asset.imported", "category.created", "location.created",
             "responsible_person.created", "inventory_session.created", "inventory_session.completed", "auth.registered"}
 _WARNING = {"inventory_session.reopened", "auth.admin_granted", "auth.admin_revoked", "auth.password_reset_requested", "auth.password_reset_completed"}

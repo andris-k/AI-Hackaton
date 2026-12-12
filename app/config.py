@@ -38,8 +38,19 @@ def is_production() -> bool:
 # --- Storage -----------------------------------------------------------------
 
 def database_path() -> Path:
-    """SQLite file. Point it at a persistent disk when deploying."""
+    """SQLite file of the main tenant. Point it at a persistent disk when deploying;
+    the files of the other tenants are kept in the same folder."""
     return Path(_env("DATABASE_PATH") or _APP_DIR.parent / "app.db")
+
+
+def central_database_path() -> Path:
+    """The list of tenants, next to the main database."""
+    return database_path().parent / "tenants.db"
+
+
+def tenants_dir() -> Path:
+    """Databases of the other tenants, one file each, next to the main database."""
+    return database_path().parent / "tenants"
 
 
 def uploads_dir() -> Path:

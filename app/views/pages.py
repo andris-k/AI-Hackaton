@@ -8,15 +8,17 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from app import config
+from app import config, tenancy
 from app.repositories import audit_repository
 from app.repositories import auth_repository
 from app.services import asset_labels_service as labels_svc
 from app.services import audit_view_service as audit_view
+from app.services import tenant_service
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repository
 from app.repositories import locations_repository
 from app.repositories import responsible_persons_repository
+from app.repositories import tenants_repository
 from app.db import NO_LOCATION_FILTER
 from app.static_assets import stylesheet_url
 
@@ -67,7 +69,7 @@ _HEAD = """
 
 _BRAND = """
                 <img class="brand-mark" src="/static/favicon.svg" alt="" width="28" height="28" />
-                <span class="brand-text"><strong>Asset Registry</strong><span>AI Hackaton</span></span>
+                <span class="brand-text"><strong>Asset Registry</strong><span>{subtitle}</span></span>
 """
 
 
@@ -88,6 +90,10 @@ def _render_nav(current_email: str, active_nav: str | None) -> str:
         for key, label, href, admins_only in _ADMINISTRATION_NAV
         if is_admin or not admins_only
     )
+    if tenant_service.is_platform_admin(current_email):
+        admin_links += _nav_link("tenants", "Tenants", "/tenants", active_nav)
+    tenant = tenancy.current()
+    brand = _BRAND.format(subtitle=escape(tenant.name if tenant else ""))
     links = (
         f'<p class="nav-section">Workspace</p>{workspace_links}'
         f'<p class="nav-section nav-section-divider">Administration</p>{admin_links}'
@@ -96,7 +102,7 @@ def _render_nav(current_email: str, active_nav: str | None) -> str:
     email = escape(current_email)
     return f"""
             <nav class="app-nav" aria-label="Main">
-                <a class="brand" href="/dashboard">{_BRAND}</a>
+                <a class="brand" href="/dashboard">{brand}</a>
                 {links}
                 <span class="nav-spacer"></span>
                 <div class="nav-user">
@@ -158,7 +164,7 @@ def render_page(
         body = f"""
         <div class="auth-shell">
             <aside class="auth-aside">
-                <a class="brand" href="/">{_BRAND}</a>
+                <a class="brand" href="/">{_BRAND.format(subtitle="AI Hackaton")}</a>
                 <div>
                     <h2>Every asset, its owner and its value in one register.</h2>
                     <p>Register fixed assets, organise them by category and run inventory sessions to check what is really on hand.</p>
@@ -209,11 +215,14 @@ def render_login_page(error: str | None = None, email: str = "", *, notice: str 
     )
 
 
-def render_register_page(error: str | None = None, email: str = "") -> HTMLResponse:
-    content = _render_template("register_page.html", email=email)
+def render_register_page(
+    error: str | None = None, email: str = "", *, join_code: str = "", tenant_name: str = ""
+) -> HTMLResponse:
+    """With a tenant's name and code from its join link, or asking for the code."""
+    content = _render_template("register_page.html", email=email, join_code=join_code, tenant_name=tenant_name)
     return render_page(
         "AI Hackaton Registration",
-        "Create account",
+        f"Join {tenant_name}" if tenant_name else "Create account",
         "Request an account. An administrator approves new accounts before they can be used.",
         content,
         message=error,
@@ -316,6 +325,7 @@ def render_users_page(
     *,
     current_user_id: int | None = None,
     is_admin: bool = False,
+    join_link: str | None = None,
     message: str | None = None,
     message_kind: str = "info",
 ) -> HTMLResponse:
@@ -335,6 +345,8 @@ def render_users_page(
         current_email=current_email,
         email_filter=email_filter,
         is_admin=is_admin,
+        join_link=join_link,
+        is_default_tenant=tenancy.require().is_default,
         # Waiting accounts are personal data and only matter to admins.
         pending=[row for row in rows if row["pending"]] if is_admin else [],
         users=[row for row in rows if not row["pending"]],
@@ -349,6 +361,62 @@ def render_users_page(
         message_kind=message_kind,
         current_email=current_email,
         active_nav="users",
+    )
+
+
+def render_tenants_page(
+    current_email: str,
+    *,
+    invitation: dict[str, str] | None = None,
+    form: dict[str, str] | None = None,
+    message: str | None = None,
+    message_kind: str = "info",
+) -> HTMLResponse:
+    """For platform administrators. ``invitation`` (email, link) is shown once."""
+    content = _render_template(
+        "tenants_page.html",
+        invitation=invitation,
+        form=form or {"name": "", "admin_email": ""},
+        tenants=[
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "is_default": row["id"] == tenancy.DEFAULT_TENANT_ID,
+                "suspended": row["status"] == "suspended",
+                "activated": bool(row["activated_at"]),
+                "users_count": row["users_count"],
+                "created_at": row["created_at"],
+            }
+            for row in tenants_repository.list_all()
+        ],
+    )
+    return render_page(
+        "AI Hackaton Tenants",
+        "Tenants",
+        "Organizations using this service.",
+        content,
+        width="1080px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="tenants",
+    )
+
+
+def render_edit_tenant_page(
+    current_email: str, tenant: object, *, message: str | None = None, message_kind: str = "info"
+) -> HTMLResponse:
+    content = _render_template("tenant_edit_page.html", tenant={"id": tenant["id"], "name": tenant["name"]})
+    return render_page(
+        "AI Hackaton Rename Tenant",
+        "Rename tenant",
+        "Change an organization's name.",
+        content,
+        width="760px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="tenants",
     )
 
 

@@ -24,7 +24,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from app import config
+from app import config, tenancy
 
 # Per-request context shared by the middleware, the auth layer and the log formatters.
 # A mutable dict is used so values set inside sync route handlers (which run in a
@@ -33,7 +33,7 @@ _request_context: contextvars.ContextVar[dict[str, Any] | None] = contextvars.Co
     "request_context", default=None
 )
 
-_SENSITIVE_PATHS = (re.compile(r"^(/reset-password/)[^/?#]+"),)
+_SENSITIVE_PATHS = (re.compile(r"^(/reset-password/|/join/)[^/?#]+"),)
 _AUDIT_LOGGER = logging.getLogger("audit")
 _STANDARD_RECORD_ATTRS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
 
@@ -72,6 +72,8 @@ def audit(event: str, *, actor: str | None = None, **fields: Any) -> None:
     context = current_request_context()
     acting_user = actor or context.get("user_email")
     _AUDIT_LOGGER.info(event, extra={"event": event, "actor": acting_user, "fields": fields})
+    if tenancy.current() is None:
+        return  # Nobody's data, such as a login with an unknown email: only in the log.
     try:
         # Imported here: the repository depends on the database layer, which must not
         # be imported while logging is being configured.

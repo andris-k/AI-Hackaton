@@ -1,4 +1,4 @@
-"""Insert generated test fixed assets into the local database.
+"""Insert generated test fixed assets into the main tenant's local database.
 
 Usage: python -m scripts.seed_fixed_assets [count] [--seed N]
 """
@@ -10,6 +10,7 @@ import random
 import uuid
 from datetime import date, timedelta
 
+from app import tenancy
 from app.db import (
     _get_or_create_fixed_asset_category_id,
     _link_responsible_persons,
@@ -107,6 +108,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None, help="random seed for reproducible data")
     args = parser.parse_args()
 
+    tenancy.activate(tenancy.Tenant(tenancy.DEFAULT_TENANT_ID, ""))
     initialize_database()
     records = generate(args.count, random.Random(args.seed))
     with db_session() as connection:

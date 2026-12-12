@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 from app import db
-from app.repositories import audit_repository
+from app.repositories import audit_repository, tenants_repository
 from app.services import auth_service, email_service
 
 
@@ -21,6 +21,7 @@ def temp_database(tmp_path, monkeypatch):
     monkeypatch.delenv("APP_ENV", raising=False)
     db.initialize_database()
     audit_repository.initialize_audit_storage()
+    tenants_repository.initialize()
 
 
 @pytest.fixture
@@ -35,6 +36,12 @@ def admin() -> sqlite3.Row:
     return db.create_user("boss@example.com", "secret-password", is_admin=True)
 
 
+def _register(email: str):
+    """Through the join link of the main tenant."""
+    code = tenants_repository.get_by_id("default")["join_code"]
+    return auth_service.register_user(email, "pw", "pw", code)
+
+
 def _events(event: str) -> list[sqlite3.Row]:
     return audit_repository.list_events({"event": event}, limit=50)
 
@@ -45,7 +52,7 @@ def _events(event: str) -> list[sqlite3.Row]:
 
 
 def test_new_account_waits_for_approval(admin, notices):
-    user, session_token, error = auth_service.register_user("new@example.com", "pw", "pw")
+    user, session_token, error = _register("new@example.com")
 
     assert error is None and session_token is None
     assert user["status"] == "pending" and not user["is_admin"]
@@ -53,7 +60,7 @@ def test_new_account_waits_for_approval(admin, notices):
 
 
 def test_pending_account_cannot_log_in(notices):
-    auth_service.register_user("new@example.com", "pw", "pw")
+    _register("new@example.com")
 
     _, token, error = auth_service.login_user("new@example.com", "pw")
     assert token is None and error == auth_service.PENDING_LOGIN_MESSAGE
@@ -64,7 +71,7 @@ def test_pending_account_cannot_log_in(notices):
 
 
 def test_sessions_only_work_for_active_accounts(notices):
-    user, _, _ = auth_service.register_user("new@example.com", "pw", "pw")
+    user, _, _ = _register("new@example.com")
     token, _ = db.create_session(user["id"])
 
     assert db.get_user_by_session_token(token) is None
@@ -75,7 +82,7 @@ def test_sessions_only_work_for_active_accounts(notices):
 def test_configured_admin_email_is_active_at_once(monkeypatch, notices):
     monkeypatch.setenv("ADMIN_EMAILS", "first@example.com")
 
-    user, session_token, _ = auth_service.register_user("First@example.com", "pw", "pw")
+    user, session_token, _ = _register("First@example.com")
 
     assert session_token is not None
     assert user["status"] == "active" and user["is_admin"]
@@ -88,7 +95,7 @@ def test_configured_admin_email_is_active_at_once(monkeypatch, notices):
 
 
 def test_approve_lets_the_user_log_in(admin, notices):
-    user, _, _ = auth_service.register_user("new@example.com", "pw", "pw")
+    user, _, _ = _register("new@example.com")
 
     assert auth_service.approve_account(admin, user["id"]) is None
     _, token, error = auth_service.login_user("new@example.com", "pw")
@@ -100,7 +107,7 @@ def test_approve_lets_the_user_log_in(admin, notices):
 
 
 def test_reject_deletes_the_request(admin, notices):
-    user, _, _ = auth_service.register_user("spam@example.com", "pw", "pw")
+    user, _, _ = _register("spam@example.com")
 
     assert auth_service.reject_account(user["id"]) is None
     assert db.get_user_by_email("spam@example.com") is None
@@ -109,8 +116,8 @@ def test_reject_deletes_the_request(admin, notices):
 
 
 def test_pending_count(admin, notices):
-    auth_service.register_user("a@example.com", "pw", "pw")
-    auth_service.register_user("b@example.com", "pw", "pw")
+    _register("a@example.com")
+    _register("b@example.com")
     assert auth_service.pending_account_count() == 2
 
 
@@ -140,7 +147,7 @@ def test_last_admin_cannot_be_removed(admin):
 
 
 def test_pending_accounts_cannot_be_made_admin(admin, notices):
-    user, _, _ = auth_service.register_user("new@example.com", "pw", "pw")
+    user, _, _ = _register("new@example.com")
     assert auth_service.set_admin_rights(admin, user["id"], True) == "That account does not exist or is not active."
 
 

@@ -1,0 +1,26 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>Rename tenant</h2>
+                <p class="page-context">The new name shows in the menu for everyone in the organization.</p>
+            </div>
+            <div class="page-actions">
+                <a href="/tenants">← Back to tenants</a>
+            </div>
+        </div>
+
+        <section class="section-card">
+            <form method="post" action="/tenants/{{ tenant.id }}/edit">
+                <div class="field">
+                    <label for="tenant_name">Organization name</label>
+                    <input id="tenant_name" name="name" type="text" maxlength="100" value="{{ tenant.name }}" required />
+                </div>
+                <div class="button-row">
+                    <button type="submit">Save</button>
+                    <a href="/tenants">Cancel</a>
+                </div>
+            </form>
+        </section>
+    </section>
+</div>

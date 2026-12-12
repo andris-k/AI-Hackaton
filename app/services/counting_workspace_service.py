@@ -79,6 +79,8 @@ def build_rows(inv_session: Mapping[str, Any]) -> list[dict[str, Any]]:
             "here": here,
             "total": total,
             "counted_at": _counted_at(asset_counts),
+            # The "here" number doesn't tell the whole story: counted at other locations too.
+            "counted_elsewhere": any(c["location_id"] != active_id for c in asset_counts),
             "status_key": key,
             "status_label": label,
             "group": _GROUPS[key],
@@ -137,6 +139,11 @@ def recent_counts(session_id: str, limit: int = 6) -> list[dict[str, str]]:
 
 def tabs(counts: Mapping[str, int]) -> list[dict[str, Any]]:
     return [{"key": key, "label": label, "count": counts["total"] if key == "all" else counts[key]} for key, label in TABS]
+
+
+def default_tab(counts: Mapping[str, int]) -> str:
+    """What to show first: what is left to count, or everything when nothing is."""
+    return "todo" if counts["todo"] else "all"
 
 
 def build_review(inv_session: Mapping[str, Any]) -> dict[str, Any]:

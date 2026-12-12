@@ -131,7 +131,7 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/fixed-assets/import/template.csv` - CSV template for the import
 * `/fixed-assets/labels.pdf` - QR labels for the assets matching the list filters (A4, 3 × 7 labels of 63.5 × 38.1 mm)
 * `/fixed-assets/id/{fixed_asset_id}/label.pdf` - QR label for one asset
-* `/inventory-sessions/id/{session_id}/count` - counting workspace of an Active session (desktop and phone): counting location, progress, scan or search to add, filter tabs, and rows that save every change at once
+* `/inventory-sessions/id/{session_id}/count` - counting workspace of an Active session (desktop and phone): counting location, progress, scan or search to add, filter tabs (opens on what is left to count), and a compact list that saves every change at once
 * `/inventory-sessions/id/{session_id}` - for a Completed or Cancelled session: its results (tiles, differences with their value, results per location, timeline, who counted what)
 * `/inventory-sessions/id/{session_id}/results.csv` - the results as CSV; `report.pdf?only=differences` - a PDF of the differences only
 * `/inventory-sessions/id/{session_id}/reopen` (POST) - administrators make a closed session Active again, with a reason

@@ -214,3 +214,33 @@ def test_undo_is_refused_once_the_session_is_closed(rooms):
         responsible_person="Jane",
     )
     assert db.restore_asset_to_session(session_id, chair, removed["counts"]) == "closed"
+
+
+def _page(session_id: str, **kwargs) -> str:
+    from app.views import pages
+
+    return pages.render_inventory_session_count_page(
+        "user@example.com", db.get_inventory_session_by_id(session_id), **kwargs
+    ).body.decode()
+
+
+def test_page_opens_on_what_is_left_to_count(rooms):
+    chair = _asset("Chair", 2, rooms[0])
+    session_id = _active_session(rooms[0], [(chair, 0)])
+    assert 'id="workspace-rows" data-tab="todo"' in _page(session_id)
+    assert 'id="workspace-rows" data-tab="matched"' in _page(session_id, selected_tab="matched")
+
+    db.adjust_inventory_count(session_id, chair, 2)
+    assert 'id="workspace-rows" data-tab="all"' in _page(session_id)
+
+
+def test_row_tells_where_else_an_asset_was_counted(rooms):
+    room_a, room_b = rooms
+    chair = _asset("Chair", 5, room_a)
+    session_id = _active_session(room_a, [(chair, 3)])
+    assert _rows(session_id)["Chair"]["counted_elsewhere"] is False
+    assert "Counted at Room A" not in _page(session_id)
+
+    db.set_active_location(session_id, room_b, None)
+    assert _rows(session_id)["Chair"]["counted_elsewhere"] is True
+    assert "Counted at Room A: 3" in _page(session_id)

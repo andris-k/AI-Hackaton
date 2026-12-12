@@ -652,7 +652,7 @@ def count_inventory_session_page(
     session_token: str | None = Cookie(default=None),
     asset: str = Query(default=""),
     result: str = Query(default=""),
-    tab: str = Query(default="all"),
+    tab: str = Query(default=""),
     notice: str = Query(default=""),
 ) -> HTMLResponse:
     user = auth_service.current_user(session_token)

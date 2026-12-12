@@ -59,7 +59,7 @@ _HEAD = """
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
             <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
             <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-            <link rel="stylesheet" href="/static/app.css?v=10" />
+            <link rel="stylesheet" href="/static/app.css?v=11" />
 """
 
 _BRAND = """
@@ -982,7 +982,7 @@ def render_inventory_session_count_page(
     inv_session: object,
     *,
     locations: list[dict[str, str]] | None = None,
-    selected_tab: str = "all",
+    selected_tab: str = "",
     details_open: bool = False,
     message: str | None = None,
     message_kind: str = "info",
@@ -1000,7 +1000,7 @@ def render_inventory_session_count_page(
         rows=rows,
         summary=counts,
         tabs=workspace.tabs(counts),
-        selected_tab=selected_tab if selected_tab in {key for key, _ in workspace.TABS} else "all",
+        selected_tab=selected_tab if selected_tab in {key for key, _ in workspace.TABS} else workspace.default_tab(counts),
         locations=locations or [],
         recent=workspace.recent_counts(session_id),
         location_history=session_locations(session_id)["location_history"],

@@ -150,6 +150,13 @@ def _rows(*items):
     return [{"label": label, "value": value, "assets": assets} for label, value, assets in items]
 
 
+def test_dashboard_has_one_title(temp_database):
+    from app.views.pages import render_dashboard_page
+
+    html = render_dashboard_page("user@example.com", "").body.decode()
+    assert html.count("<h2>Dashboard</h2>") == 1
+
+
 def test_bar_rows_sort_by_measure_and_scale_to_the_largest():
     rows = _rows(("IT", 1000.0, 2), ("Furniture", 500.0, 8), (None, 250.0, 1))
 

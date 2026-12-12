@@ -123,7 +123,7 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/users` - protected list of all registered users
 * `/fixed-assets` - protected fixed assets management page
 * `/fixed-assets/add` - separate page for adding a fixed asset
-* `/fixed-assets/id/{fixed_asset_id}` - fixed asset details page
+* `/fixed-assets/id/{fixed_asset_id}` - fixed asset details page, with the asset's QR label
 * `/fixed-assets/id/{fixed_asset_id}/edit` - fixed asset edit page
 * `/fixed-asset-categories` - fixed asset category management page
 * `/fixed-asset-categories/{category_id}/edit` - fixed asset category edit page

@@ -818,14 +818,6 @@ td a { font-weight: 500; }
 
 .detail-shell { display: grid; gap: 16px; }
 
-.detail-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 260px;
-    gap: 16px;
-    align-items: start;
-}
-@media (max-width: 860px) { .detail-layout { grid-template-columns: 1fr; } }
-
 .detail-grid {
     display: grid;
     grid-template-columns: 170px minmax(0, 1fr);
@@ -843,8 +835,69 @@ td a { font-weight: 500; }
     .detail-grid dt { border-bottom: 0; padding-bottom: 0; }
 }
 
-.asset-image { display: grid; gap: 8px; }
-.asset-image img, .image-preview img {
+/* Fixed asset page: photo and QR label side by side, details below in two
+   columns, so the whole asset fits on one screen. */
+.asset-visuals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.asset-label-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.asset-photo {
+    position: relative;
+    min-height: 180px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+/* The whole photo, scaled to the height of the QR label beside it. */
+.asset-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Keep the delete button beside its text. */
+.asset-details ~ .danger-zone p { flex: 1 1 320px; }
+@media (min-width: 861px) {
+    .asset-details .detail-grid { grid-template-columns: 145px minmax(0, 1fr) 135px minmax(0, 1fr); }
+    .asset-details .detail-grid dt, .asset-details .detail-grid dd { padding: 7px 8px 7px 0; }
+    .asset-details .detail-grid dt:nth-last-of-type(2), .asset-details .detail-grid dd:nth-last-of-type(2) { border-bottom: 0; }
+}
+@media (max-width: 560px) {
+    .asset-visuals { gap: 8px; }
+    /* Two short columns: the name and category are already in the page header. */
+    .asset-visuals .asset-label { grid-template-columns: minmax(0, 1fr); }
+    .asset-visuals .asset-label-text > :not(.mono) { display: none; }
+    .asset-visuals .asset-label-text { text-align: center; }
+    .asset-details .detail-grid { grid-template-columns: 145px minmax(0, 1fr); }
+    .asset-details .detail-grid dt, .asset-details .detail-grid dd { padding: 6px 0; border-bottom: 1px solid var(--line); }
+    .asset-details .detail-grid dt:last-of-type, .asset-details .detail-grid dd:last-of-type { border-bottom: 0; }
+}
+.asset-photo-empty {
+    display: grid;
+    place-content: center;
+    padding: 20px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    color: var(--muted);
+    font-size: 0.84rem;
+    text-align: center;
+}
+
+/* On-screen copy of the printed QR label (asset_labels_service). */
+.asset-label {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: #fff;
+}
+.asset-label-qr svg { display: block; width: 100%; height: auto; }
+.asset-label-text { display: flex; flex-direction: column; gap: 2px; font-size: 0.78rem; overflow-wrap: anywhere; }
+.asset-label-text span { color: var(--muted); }
+.asset-label-text .mono { margin-top: auto; }
+
+.image-preview img {
     display: block;
     width: 100%;
     max-width: 100%;
@@ -852,16 +905,6 @@ td a { font-weight: 500; }
     border-radius: var(--radius-sm);
     border: 1px solid var(--line);
     background: var(--surface-alt);
-}
-.image-placeholder {
-    aspect-ratio: 4 / 3;
-    display: grid;
-    place-items: center;
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface-alt);
-    color: var(--muted);
-    font-size: 0.84rem;
 }
 .image-preview { margin-top: 8px; display: grid; gap: 6px; }
 .image-preview img { width: 160px; height: 120px; object-fit: cover; }

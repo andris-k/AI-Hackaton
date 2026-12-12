@@ -48,7 +48,7 @@
     </section>
 
     {% if not has_assets %}
-    <section class="section-card"><p class="dash-empty">No fixed assets are registered yet, so there is nothing to chart. <a href="/fixed-assets/add">Add an asset</a> or <a href="/fixed-assets/import">import a CSV file</a>.</p></section>
+    <section class="section-card"><p class="dash-empty">No fixed assets are registered yet, so there is nothing to chart. <a href="/fixed-assets/add">Add an asset</a>{% if is_admin %} or <a href="/fixed-assets/import">import a CSV file</a>{% endif %}.</p></section>
     {% else %}
     <div class="chart-grid">
         <section class="section-card chart-card">

@@ -17,6 +17,8 @@ The project now uses a modular monolith layering:
 * `app/routers/categories.py` - fixed asset category HTTP routes
 * `app/routers/locations.py` - location HTTP routes (`/locations`)
 * `app/routers/responsible_persons.py` - responsible person HTTP routes (`/responsible-persons`)
+* `app/routers/organization.py` - organization settings for a tenant's administrators (`/organization`)
+* `app/routers/access.py` - the check for pages that only administrators may use
 * `app/routers/tenants.py` - tenant management for platform administrators (`/tenants`)
 * `app/tenancy.py` - which tenant a request works for, and where its database and images are
 * `app/services/tenant_service.py` - creating, renaming and suspending tenants, and setting up their storage
@@ -129,14 +131,15 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/reset-password/{token}` - set a new password using a reset token
 * `/dashboard` - key numbers, active inventory sessions with progress and a Count button, a "Needs attention" list (accounts waiting for approval, sessions completed with differences in the last 30 days, assets without a location, sessions not started) and, for administrators, recent activity
 * `/analytics` - asset value or number of assets by category and by location, assets registered per month, and how many assets matched in completed sessions; each chart can be shown as a table
-* `/users` - protected list of all registered users
+* `/users` - user accounts, administrators only: approve, give administrator rights, deactivate
+* `/organization` - organization settings, administrators only: the name and the join link
 * `/fixed-assets` - protected fixed assets management page
 * `/fixed-assets/add` - separate page for adding a fixed asset
 * `/fixed-assets/id/{fixed_asset_id}` - fixed asset details page, with the asset's QR label
 * `/fixed-assets/id/{fixed_asset_id}/edit` - fixed asset edit page
 * `/fixed-asset-categories` - fixed asset category management page
 * `/fixed-asset-categories/{category_id}/edit` - fixed asset category edit page
-* `/fixed-assets/import` - import fixed assets from a CSV file: upload, preview, confirm
+* `/fixed-assets/import` - import fixed assets from a CSV file: upload, preview, confirm (administrators only)
 * `/fixed-assets/import/template.csv` - CSV template for the import
 * `/fixed-assets/labels.pdf` - QR labels for the assets matching the list filters (A4, 3 × 7 labels of 63.5 × 38.1 mm)
 * `/fixed-assets/id/{fixed_asset_id}/label.pdf` - QR label for one asset
@@ -251,7 +254,7 @@ Several organizations (tenants) can use one installation. Each has its own users
 * **The main tenant** is the database at `DATABASE_PATH`. An installation from before tenants continues as the main tenant, with nothing moved.
 * **Platform administrators** are the accounts named in `ADMIN_EMAIL` / `ADMIN_EMAILS`. They belong to the main tenant and see the Tenants page, where they create, rename and suspend tenants. They see a tenant's name, status and number of users, not its data.
 * **New tenant.** Enter its name and the first administrator's email. That person gets a link, valid for 7 days, to choose a password; it is emailed when SMTP is set up and otherwise shown once on the page to pass on. A new link can be created only until the tenant is first used.
-* **Joining.** A tenant's administrators share the join link on their Users page. Accounts created with it wait for approval by that tenant's administrators. A new link can replace it at any time.
+* **Joining.** A tenant's administrators share the join link on their Organization page, where they can also change the organization's name. Two tenants may have the same name; the Tenants page shows a short id next to it. Accounts created with it wait for approval by that tenant's administrators. A new link can replace it at any time.
 * **Suspending** logs the tenant's users out and blocks logins. The data is kept. There is no page for deleting a tenant.
 * An email address can belong to one tenant only.
 
@@ -259,7 +262,9 @@ Several organizations (tenants) can use one installation. Each has its own users
 
 Anyone with a tenant's join link can request an account, but new accounts are **pending**: they can't log in until an administrator approves them on the Users page (`/users`). Administrators see the number of waiting accounts next to Users in the sidebar, and are emailed about each new request when SMTP and `APP_BASE_URL` are set. Rejecting a request deletes it. This applies in development too.
 
-Administrators can approve accounts, see the audit log and History sections, and reopen closed inventory sessions. Admin rights are stored in the database and managed on the Users page: administrators can make other users administrators or remove that again. Nobody can change their own rights, and the last administrator can't be removed.
+Administrators can approve accounts, import assets from CSV, see the audit log and History sections, and reopen closed inventory sessions. Admin rights are stored in the database and managed on the Users page: administrators can make other users administrators or remove that again. Nobody can change their own rights, and the last administrator can't be removed. Only administrators see the Users page.
+
+When someone leaves, deactivate their account on the Users page. They are logged out at once and can't log in or reset their password. The account keeps its email and its place in the history, and can be reactivated, as an ordinary user. Accounts named in `ADMIN_EMAIL` / `ADMIN_EMAILS` can't be deactivated there, because the next start would activate them again.
 
 Accounts named in `ADMIN_EMAIL` / `ADMIN_EMAILS` are made active administrators at every start, and can register without approval, so an installation always has a way in. Removing one of them as administrator on the Users page only lasts until the next restart; remove it from the setting to make it permanent.
 

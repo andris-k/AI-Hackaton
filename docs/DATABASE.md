@@ -28,7 +28,7 @@ The central file, `tenants.db` (`app/repositories/tenants_repository.py`), has t
 | `tenants` | Type | Notes |
 |---|---|---|
 | `id` | TEXT PK | `default` for the main tenant, otherwise a random hex string |
-| `name` | TEXT | Unique ignoring case, max 100 characters |
+| `name` | TEXT | Max 100 characters. The Tenants page refuses a name that is taken, but a tenant can give itself any name |
 | `status` | TEXT | `active` or `suspended` |
 | `join_code` | TEXT | Unique, random. The secret part of the join link |
 | `created_at` | TEXT | |
@@ -168,6 +168,7 @@ Accounts that can log in.
 | `is_admin` | INTEGER | 1 for administrators, otherwise 0 |
 | `approved_at` | TEXT | When an administrator approved the account |
 | `approved_by_user_id` | INTEGER | → `users.id`, `ON DELETE SET NULL` |
+| `deactivated_at` | TEXT | When an administrator deactivated the account, otherwise `NULL`. Deactivated accounts can't log in, like pending ones |
 
 New registrations are `pending`, except for emails in `ADMIN_EMAIL` / `ADMIN_EMAILS`. Pending accounts can't log in: `get_session` only accepts sessions of active users, so no route can log one in by accident. Rejecting a request deletes the row. `is_admin` only counts for active accounts. `ensure_configured_admins()` runs at startup and makes the configured emails active administrators. Accounts that existed before approval was added stay active.
 

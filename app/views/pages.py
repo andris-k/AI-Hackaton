@@ -44,15 +44,17 @@ def _fixed_asset_image_url(image_path: object) -> str | None:
 _WORKSPACE_NAV = (
     ("dashboard", "Dashboard", "/dashboard"),
     ("fixed-assets", "Fixed assets", "/fixed-assets"),
-    ("categories", "Categories", "/fixed-asset-categories"),
-    ("locations", "Locations", "/locations"),
-    ("responsible-persons", "Responsible persons", "/responsible-persons"),
     ("inventory", "Inventory sessions", "/inventory-sessions"),
     ("analytics", "Analytics", "/analytics"),
 )
 # (key, label, href, admins only)
 _ADMINISTRATION_NAV = (
-    ("users", "Users", "/users", False),
+    ("categories", "Categories", "/fixed-asset-categories", False),
+    ("locations", "Locations", "/locations", False),
+    ("responsible-persons", "Responsible persons", "/responsible-persons", False),
+    ("import", "CSV import", "/fixed-assets/import", True),
+    ("users", "Users", "/users", True),
+    ("organization", "Organization", "/organization", True),
     ("audit", "Audit log", "/audit-log", True),
 )
 
@@ -307,7 +309,7 @@ def render_dashboard_page(
 def render_analytics_page(current_email: str, measure: str = "value") -> HTMLResponse:
     from app.services import dashboard_service
 
-    content = _render_template("analytics_page.html", **dashboard_service.build_analytics(measure))
+    content = _render_template("analytics_page.html", is_admin=audit_view.is_admin(current_email), **dashboard_service.build_analytics(measure))
     return render_page(
         "AI Hackaton Analytics",
         "Analytics",
@@ -325,8 +327,6 @@ def render_users_page(
     email_filter: str = "",
     *,
     current_user_id: int | None = None,
-    is_admin: bool = False,
-    join_link: str | None = None,
     message: str | None = None,
     message_kind: str = "info",
 ) -> HTMLResponse:
@@ -336,6 +336,7 @@ def render_users_page(
             "email": str(user["email"]),
             "created_at": str(user["created_at"]),
             "pending": user["status"] == "pending",
+            "deactivated_at": user["deactivated_at"],
             "is_admin": bool(user["is_admin"]),
             "is_self": int(user["id"]) == current_user_id,
         }
@@ -345,12 +346,10 @@ def render_users_page(
         "users_page.html",
         current_email=current_email,
         email_filter=email_filter,
-        is_admin=is_admin,
-        join_link=join_link,
         is_default_tenant=tenancy.require().is_default,
-        # Waiting accounts are personal data and only matter to admins.
-        pending=[row for row in rows if row["pending"]] if is_admin else [],
-        users=[row for row in rows if not row["pending"]],
+        pending=[row for row in rows if row["pending"]],
+        users=[row for row in rows if not row["pending"] and not row["deactivated_at"]],
+        deactivated=[row for row in rows if row["deactivated_at"]],
     )
     return render_page(
         "AI Hackaton Users",
@@ -362,6 +361,30 @@ def render_users_page(
         message_kind=message_kind,
         current_email=current_email,
         active_nav="users",
+    )
+
+
+def render_organization_page(
+    current_email: str,
+    *,
+    join_link: str,
+    name: str | None = None,
+    message: str | None = None,
+    message_kind: str = "info",
+) -> HTMLResponse:
+    content = _render_template(
+        "organization_page.html", name=tenancy.require().name if name is None else name, join_link=join_link
+    )
+    return render_page(
+        "AI Hackaton Organization",
+        "Organization",
+        "Settings for your organization.",
+        content,
+        width="960px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="organization",
     )
 
 
@@ -849,7 +872,7 @@ def render_fixed_asset_import_page(
         message=message,
         message_kind=message_kind,
         current_email=current_email,
-        active_nav="fixed-assets",
+        active_nav="import",
     )
 
 

@@ -64,7 +64,9 @@ def initialize() -> None:
             )
             """
         )
-        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_tenants_name ON tenants(lower(name))")
+        # Names were unique at first. Tenants can now choose their own name, and an
+        # "already exists" would tell them about other tenants.
+        connection.execute("DROP INDEX IF EXISTS ux_tenants_name")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS tenant_logins (
@@ -146,9 +148,10 @@ def delete(tenant_id: str) -> None:
         connection.execute("DELETE FROM tenants WHERE id = ? AND id <> ?", (tenant_id, DEFAULT_TENANT_ID))
 
 
-def rename(tenant_id: str, name: str) -> None:
+def rename(tenant_id: str, name: str, *, unique: bool = True) -> None:
     with _central_session() as connection:
-        _require_free_name(connection, name, exclude_id=tenant_id)
+        if unique:
+            _require_free_name(connection, name, exclude_id=tenant_id)
         connection.execute("UPDATE tenants SET name = ? WHERE id = ?", (name, tenant_id))
 
 

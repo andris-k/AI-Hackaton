@@ -9,6 +9,7 @@ from app.db import (
     create_password_reset_token,
     create_session,
     create_user,
+    deactivate_user,
     delete_session,
     delete_pending_user,
     delete_sessions_for_user,
@@ -24,6 +25,7 @@ from app.db import (
     list_admin_emails,
     list_users,
     mark_password_reset_token_used,
+    reactivate_user,
     set_user_admin,
     update_user_password,
     verify_password,
@@ -86,6 +88,14 @@ def reject(user_id: int) -> sqlite3.Row | None:
 
 def set_admin(user_id: int, is_admin_value: bool) -> bool:
     return set_user_admin(user_id, is_admin_value)
+
+
+def deactivate(user_id: int) -> bool:
+    return deactivate_user(user_id)
+
+
+def reactivate(user_id: int) -> bool:
+    return reactivate_user(user_id)
 
 
 def verify_user_password(password: str, password_hash: str) -> bool:

@@ -22,6 +22,7 @@ from app.routers.categories import router as categories_router
 from app.routers.fixed_assets import router as fixed_assets_router
 from app.routers.inventory_sessions import router as inventory_sessions_router
 from app.routers.locations import router as locations_router
+from app.routers.organization import router as organization_router
 from app.routers.responsible_persons import router as responsible_persons_router
 from app.routers.tenants import router as tenants_router
 from app.repositories import audit_repository  # noqa: E402
@@ -155,6 +156,7 @@ app.include_router(locations_router)
 app.include_router(responsible_persons_router)
 app.include_router(inventory_sessions_router)
 app.include_router(audit_router)
+app.include_router(organization_router)
 app.include_router(tenants_router)
 app.include_router(analytics_router)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")

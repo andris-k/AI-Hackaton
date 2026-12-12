@@ -153,6 +153,7 @@ def _dump(tenant: tenancy.Tenant) -> list[str]:
 def test_no_action_changes_another_tenants_data(two_tenants):
     alpha, _, alpha_ids, _, beta_token, _ = two_tenants
     before = _dump(alpha)
+    central_before = tuple(tenants_repo.get_by_id(alpha.id))
     ids = alpha_ids
     form = {
         "name": "HACKED", "code": ids["fixed_asset_id"], "asset_id": ids["fixed_asset_id"], "quantity": "7", "delta": "5",
@@ -167,6 +168,7 @@ def test_no_action_changes_another_tenants_data(two_tenants):
     for path in paths:
         assert request("POST", path, beta_token, form).status < 500, path
     assert _dump(alpha) == before
+    assert tuple(tenants_repo.get_by_id(alpha.id)) == central_before
 
 
 def test_image_needs_a_login_of_its_own_tenant(two_tenants):
@@ -316,6 +318,140 @@ def test_suspending_blocks_logins_at_once_and_keeps_the_data(two_tenants, platfo
         tenant_service.set_suspended(tenancy.DEFAULT_TENANT_ID, True, PLATFORM_ADMIN)
 
 
+def _ordinary_user(tenant: tenancy.Tenant) -> str:
+    """The login token of a user who is not an administrator."""
+    tenants_repo.reserve_login("user@example.com", tenant.id)
+    with tenancy.use(tenant):
+        db.create_user("user@example.com", "pw")
+        return auth_service.login_user("user@example.com", "pw")[1]
+
+
+def test_only_administrators_import_from_csv(two_tenants, monkeypatch, tmp_path):
+    from app.routers import asset_import
+
+    monkeypatch.setattr(asset_import, "_PENDING_DIR", tmp_path / "pending")
+    alpha, admin_token, *_ = two_tenants
+    user_token = _ordinary_user(alpha)
+    link = 'href="/fixed-assets/import"'
+
+    for method, path in (("GET", "/fixed-assets/import"), ("GET", "/fixed-assets/import/template.csv"),
+                         ("POST", "/fixed-assets/import"), ("POST", "/fixed-assets/import/confirm")):
+        reply = request(method, path, user_token)
+        assert reply.status == 403 and "Only administrators" in reply.text, path
+        assert request(method, path, admin_token).status == 200, path
+        assert "Log in" in request(method, path).text, path
+    assert link not in request("GET", "/fixed-assets", user_token).text
+    administration = request("GET", "/fixed-assets", admin_token).text.split(">Administration</p>")[1]
+    assert administration.count(link) == 1  # in the menu, not on the page as well
+
+
+def test_everyone_can_manage_the_shared_lists_in_the_administration_menu(two_tenants):
+    alpha, *_ = two_tenants
+    token = _ordinary_user(alpha)
+    workspace, administration = request("GET", "/dashboard", token).text.split(">Administration</p>")
+    for path in ("/fixed-asset-categories", "/locations", "/responsible-persons"):
+        assert f'class="nav-link" href="{path}"' in administration
+        assert f'class="nav-link" href="{path}"' not in workspace
+        assert "created successfully" in request("POST", path, token, {"name": "New one"}).text
+    assert 'href="/audit-log"' not in administration  # still for administrators
+
+
+# ---------------------------------------------------------------------------
+# Users and organization settings
+# ---------------------------------------------------------------------------
+
+
+def test_users_and_organization_pages_are_for_administrators(two_tenants):
+    alpha, admin_token, *_ = two_tenants
+    user_token = _ordinary_user(alpha)
+    for method, path in (("GET", "/users"), ("POST", "/users/1/approve"), ("POST", "/users/1/reject"),
+                         ("POST", "/users/1/admin"), ("POST", "/users/1/deactivate"), ("POST", "/users/1/reactivate"),
+                         ("GET", "/organization"), ("POST", "/organization"), ("POST", "/organization/join-link")):
+        reply = request(method, path, user_token, {"name": "Taken over"})
+        assert reply.status == 403 and "alpha@example.com" not in reply.text, path
+    assert tenants_repo.get_by_id(alpha.id)["name"] == "Alpha"
+    menu = request("GET", "/dashboard", user_token).text
+    assert 'href="/users"' not in menu and 'href="/organization"' not in menu
+    assert "user@example.com" in request("GET", "/users", admin_token).text
+
+
+def test_deactivated_user_is_out_at_once_until_reactivated(two_tenants):
+    alpha, admin_token, *_ = two_tenants
+    user_token = _ordinary_user(alpha)
+    reset_token, _ = auth_service.create_password_reset_link("user@example.com")
+    with tenancy.use(alpha):
+        user_id = db.get_user_by_email("user@example.com")["id"]
+        db.set_user_admin(user_id, True)
+
+    assert "Account deactivated" in request("POST", f"/users/{user_id}/deactivate", admin_token).text
+
+    assert "Log in" in request("GET", "/fixed-assets", user_token).text
+    login = {"email": "user@example.com", "password": "pw"}
+    assert "has been deactivated" in request("POST", "/", form=login).text
+    assert "Invalid email" in request("POST", "/", form={**login, "password": "wrong"}).text
+    assert not auth_service.is_reset_token_valid(reset_token)
+    assert auth_service.create_password_reset_link("user@example.com") == (None, None)
+    assert "already registered" in auth_service.register_user("user@example.com", "pw", "pw", _join_code(alpha))[2]
+    assert "Deactivated users" in request("GET", "/users", admin_token).text
+    with tenancy.use(alpha):
+        assert not auth_service.is_admin("user@example.com")
+        assert db.list_admin_emails() == ["alpha@example.com"]
+        assert db.set_user_admin(user_id, True) is False
+
+    request("POST", f"/users/{user_id}/reactivate", admin_token)
+    assert "session_token" in request("POST", "/", form=login).headers["set-cookie"]
+    with tenancy.use(alpha):
+        assert not auth_service.is_admin("user@example.com")  # rights have to be given again
+
+
+def test_an_email_cannot_run_code_on_the_users_page(two_tenants):
+    alpha, admin_token, *_ = two_tenants
+    auth_service.register_user("x');alert(1);('@example.com", "pw", "pw", _join_code(alpha))
+    with tenancy.use(alpha):
+        db.create_user("y');alert(1);('@example.com", "pw")
+    page = request("GET", "/users", admin_token).text
+    assert page.count("alert(1)") >= 4
+    assert not [handler for handler in re.findall(r'onsubmit="([^"]*)"', page) if "alert" in handler]
+
+
+def test_accounts_that_cannot_be_deactivated(two_tenants, platform_token, monkeypatch):
+    alpha, admin_token, *_ = two_tenants
+    with tenancy.use(alpha):
+        admin = db.get_user_by_email("alpha@example.com")
+        pending = db.create_user("waiting@example.com", "pw", status="pending")
+        with pytest.raises(ValueError, match="at least one"):
+            db.deactivate_user(admin["id"])
+    assert "your own account" in request("POST", f"/users/{admin['id']}/deactivate", admin_token).text.replace("&#x27;", "'")
+    assert "not active" in request("POST", f"/users/{pending['id']}/deactivate", admin_token).text
+    assert "not deactivated" in request("POST", f"/users/{pending['id']}/reactivate", admin_token).text
+
+    monkeypatch.setenv("ADMIN_EMAILS", f"{PLATFORM_ADMIN},ops@example.com")
+    with tenancy.use(tenancy.Tenant(tenancy.DEFAULT_TENANT_ID, "")):
+        ops = db.create_user("ops@example.com", "pw", is_admin=True)
+    assert "ADMIN_EMAILS" in request("POST", f"/users/{ops['id']}/deactivate", platform_token).text
+
+
+def test_configured_admin_is_active_again_after_a_restart(monkeypatch):
+    with tenancy.use(tenancy.Tenant(tenancy.DEFAULT_TENANT_ID, "")):
+        ops = db.create_user("ops@example.com", "pw")
+        db.deactivate_user(ops["id"])
+        monkeypatch.setenv("ADMIN_EMAILS", "ops@example.com")
+        auth_service.initialize_defaults()
+        assert auth_service.is_admin("ops@example.com")
+
+
+def test_administrator_renames_the_own_organization(two_tenants, platform_token):
+    alpha, alpha_token, _, beta, *_ = two_tenants
+    page = request("POST", "/organization", alpha_token, {"name": " Alpha  Group "}).text
+    assert "Organization renamed." in page and "<span>Alpha Group</span>" in page
+    assert tenants_repo.get_by_id(beta.id)["name"] == "Beta"
+    assert "name is required" in request("POST", "/organization", alpha_token, {"name": " "}).text
+    # The name of another tenant is accepted, so nothing is learned about it.
+    assert "Organization renamed." in request("POST", "/organization", alpha_token, {"name": "Beta"}).text
+    tenants = request("GET", "/tenants", platform_token).text
+    assert alpha.id[:8] in tenants and beta.id[:8] in tenants
+
+
 # ---------------------------------------------------------------------------
 # Joining
 # ---------------------------------------------------------------------------
@@ -358,8 +494,8 @@ def test_email_belongs_to_one_tenant_and_is_free_after_rejection(two_tenants):
 def test_new_join_link_replaces_the_old_one(two_tenants):
     alpha, alpha_token, *_ = two_tenants
     old = _join_code(alpha)
-    assert old in request("GET", "/users", alpha_token).text
-    request("POST", "/users/join-link", alpha_token)
+    assert old in request("GET", "/organization", alpha_token).text
+    request("POST", "/organization/join-link", alpha_token)
     assert _join_code(alpha) != old
     assert "not valid" in request("GET", f"/join/{old}").text
     assert "not valid" in auth_service.register_user("new@example.com", "pw", "pw", old)[2]

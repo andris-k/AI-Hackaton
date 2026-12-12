@@ -1,0 +1,35 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>Organization</h2>
+                <p class="page-context">Settings for your organization. Other organizations can't see them.</p>
+            </div>
+        </div>
+
+        <section class="section-card">
+            <h3>Name</h3>
+            <form method="post" action="/organization" class="users-filter-row">
+                <div>
+                    <label for="organization_name">Shown in the menu and on the page where people join</label>
+                    <input id="organization_name" name="name" type="text" maxlength="100" value="{{ name }}" required />
+                </div>
+                <button type="submit">Save</button>
+            </form>
+        </section>
+
+        <section class="section-card">
+            <h3>Invite colleagues</h3>
+            <div class="users-filter-row">
+                <div>
+                    <label for="join_link">Share this link with people in your organization</label>
+                    <input id="join_link" type="text" readonly value="{{ join_link }}" onfocus="this.select()" />
+                </div>
+                <form method="post" action="/organization/join-link" onsubmit="return confirm('Create a new link? The old one stops working.');">
+                    <button type="submit">New link</button>
+                </form>
+            </div>
+            <p style="margin: 8px 0 0; color: var(--muted);">New accounts wait for your approval on the <a href="/users">Users page</a>. Create a new link if this one got into the wrong hands.</p>
+        </section>
+    </section>
+</div>

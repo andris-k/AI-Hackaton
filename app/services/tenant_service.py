@@ -7,6 +7,7 @@ access to the data of any tenant other than their own.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import secrets
 from collections.abc import Iterator
@@ -65,10 +66,10 @@ def is_platform_admin(email: str | None) -> bool:
     )
 
 
-def validate_name(name: str) -> tuple[str, str | None]:
+def validate_name(name: str, label: str = "Tenant name") -> tuple[str, str | None]:
     normalized = " ".join(name.split())
     if not normalized or len(normalized) > MAX_NAME_LEN:
-        return normalized, f"Tenant name is required and must be {MAX_NAME_LEN} characters or less."
+        return normalized, f"{label} is required and must be {MAX_NAME_LEN} characters or less."
     return normalized, None
 
 
@@ -138,6 +139,20 @@ def rename_tenant(tenant_id: str, name: str, actor: str) -> None:
     if row["name"] != normalized_name:
         with tenancy.use(tenants_repo.to_tenant(row)):
             audit("tenant.renamed", actor=actor, changes={"name": [row["name"], normalized_name]})
+
+
+def rename_own_tenant(name: str) -> None:
+    """For the active tenant's administrators. Other tenants may have the same name:
+    refusing it would tell that they exist."""
+    tenant = tenancy.require()
+    normalized_name, name_error = validate_name(name, "Organization name")
+    if name_error:
+        raise ValueError(name_error)
+    if normalized_name == tenant.name:
+        return
+    tenants_repo.rename(tenant.id, normalized_name, unique=False)
+    tenancy.activate(dataclasses.replace(tenant, name=normalized_name))
+    audit("tenant.renamed", changes={"name": [tenant.name, normalized_name]})
 
 
 def set_suspended(tenant_id: str, suspended: bool, actor: str) -> None:

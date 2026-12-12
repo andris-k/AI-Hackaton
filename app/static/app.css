@@ -1372,7 +1372,8 @@ button.show-password:hover { background: var(--accent-soft); }
 .workspace-recent li { display: grid; gap: 1px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
 .workspace-recent li:first-child { border-top: 0; }
 .workspace-extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.workspace-extra summary { cursor: pointer; font-weight: 600; }
+.history-collapsed > summary, .workspace-extra summary { cursor: pointer; font-weight: 600; }
+.history-collapsed[open] > summary { margin-bottom: 12px; }
 .workspace-extra h4 { margin: 14px 0 6px; font-size: 0.9rem; }
 .workspace-details-form { display: grid; gap: 6px; margin-top: 10px; }
 .workspace-details-form label { font-size: 0.8rem; font-weight: 500; }

@@ -298,4 +298,6 @@ def test_details_page_of_a_deleted_asset_has_no_label(category_id):
     asset_id = _asset(category_id)
     db.delete_fixed_asset(asset_id)
 
-    assert "asset-label" not in _details_html(asset_id)
+    html = _details_html(asset_id)
+    assert "asset-label" not in html
+    assert re.search(r"deleted on \d{4}-\d\d-\d\d \d\d:\d\d\. ", html)

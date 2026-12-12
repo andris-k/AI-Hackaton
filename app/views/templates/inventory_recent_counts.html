@@ -1,0 +1,8 @@
+{# Latest counts in the session. Rendered with the page and again after each count. #}
+{% if recent %}
+<ul class="workspace-recent">
+    {% for item in recent %}<li><span>{{ item.what }}</span><span class="workspace-side-note">{{ item.who }}</span></li>{% endfor %}
+</ul>
+{% else %}
+<p class="workspace-side-note">Nothing counted yet.</p>
+{% endif %}

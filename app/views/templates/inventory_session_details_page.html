@@ -119,7 +119,7 @@
                             <tr>
                                 <td>
                                     <a href="/fixed-assets/id/{{ asset.id }}">{{ asset.name }}</a>
-                                    {% if asset.deleted_at %}<span class="badge badge-deleted" title="Deleted {{ asset.deleted_at }}">Deleted</span>{% endif %}
+                                    {% if asset.deleted_at %}<span class="badge badge-deleted" title="Deleted {{ asset.deleted_at | short_time }}">Deleted</span>{% endif %}
                                 </td>
                                 <td>{{ asset.category }}</td>
                                 <td>{{ asset.location or "—" }}</td>

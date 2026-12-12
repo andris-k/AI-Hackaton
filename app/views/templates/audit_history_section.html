@@ -1,7 +1,14 @@
-{# History section for a single record. Expects `history` (list of presented rows) and `history_link`. #}
+{# History section for a single record. Expects `history` (list of presented rows) and `history_link`.
+   Set `history_collapsed` to show only the title until it is opened. #}
 {% if history is not none %}
+{% set title %}History {% if history %}<span class="filter-count">{{ history | length }}{% if history | length >= 20 %}+{% endif %}</span>{% endif %}{% endset %}
+{% if history_collapsed %}
+<details class="section-card history-collapsed">
+    <summary>{{ title }}</summary>
+{% else %}
 <section class="section-card">
-    <h3>History {% if history %}<span class="filter-count">{{ history | length }}{% if history | length >= 20 %}+{% endif %}</span>{% endif %}</h3>
+    <h3>{{ title }}</h3>
+{% endif %}
     {% if history %}
     {% with rows = history, compact = true %}{% include "audit_events_table.html" %}{% endwith %}
     {% if history | length >= 20 %}
@@ -10,5 +17,5 @@
     {% else %}
     <p style="margin: 0; color: var(--muted);">No recorded changes yet. Changes made from now on will appear here.</p>
     {% endif %}
-</section>
+{% if history_collapsed %}</details>{% else %}</section>{% endif %}
 {% endif %}

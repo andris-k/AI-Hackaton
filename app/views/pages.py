@@ -17,6 +17,7 @@ from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repository
 from app.repositories import locations_repository
 from app.db import NO_LOCATION_FILTER
+from app.static_assets import stylesheet_url
 
 _TEMPLATES_PATH = Path(__file__).resolve().parent / "templates"
 _TEMPLATE_ENV = Environment(
@@ -59,7 +60,7 @@ _HEAD = """
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
             <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
             <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-            <link rel="stylesheet" href="/static/app.css?v=11" />
+            <link rel="stylesheet" href="{stylesheet_url}" />
 """
 
 _BRAND = """
@@ -126,7 +127,7 @@ def render_page(
     split-screen auth layout with ``heading`` and ``subtitle`` above the content.
     """
     message_block = f'<p class="message {message_kind}">{escape(message)}</p>' if message else ""
-    head = _HEAD.format(title=escape(page_title))
+    head = _HEAD.format(stylesheet_url=stylesheet_url(), title=escape(page_title))
 
     if current_email:
         if 'class="page-header"' not in content:
@@ -829,6 +830,9 @@ def _short_time(value: object) -> str:
     return text[:16].replace("T", " ") if len(text) >= 16 else text
 
 
+_TEMPLATE_ENV.filters["short_time"] = _short_time
+
+
 def session_locations(session_id: str) -> dict[str, object]:
     """Where each asset was counted, and the session's location history."""
     counted_at: dict[str, list[str]] = {}
@@ -975,6 +979,13 @@ def render_inventory_session_results_page(
 def render_count_row(row: dict[str, object], session_id: str) -> str:
     """One row of the counting workspace, as sent back after each count."""
     return _render_template("inventory_count_row.html", r=row, session_id=session_id)
+
+
+def render_recent_counts(session_id: str) -> str:
+    """The "Recent counts" list, as sent back after each count."""
+    from app.services import counting_workspace_service as workspace
+
+    return _render_template("inventory_recent_counts.html", recent=workspace.recent_counts(session_id))
 
 
 def render_inventory_session_count_page(

@@ -26,6 +26,8 @@ EVENT_LABELS: dict[str, str] = {
     "auth.password_reset_completed": "Password reset completed",
     "auth.account_approved": "Account approved",
     "auth.account_rejected": "Account rejected",
+    "auth.account_deactivated": "Account deactivated",
+    "auth.account_reactivated": "Account reactivated",
     "auth.admin_granted": "Administrator rights given",
     "auth.admin_revoked": "Administrator rights removed",
     "asset.created": "Asset created",
@@ -64,7 +66,7 @@ EVENT_LABELS: dict[str, str] = {
     "tenant.join_link_renewed": "New join link created",
 }
 
-_DANGER = {"auth.account_rejected", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted",
+_DANGER = {"auth.account_rejected", "auth.account_deactivated", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted",
            "responsible_person.deleted", "tenant.suspended", "inventory_session.cancelled", "inventory_session.deleted"}
 _SUCCESS = {"auth.account_approved", "asset.created", "asset.imported", "category.created", "location.created",
             "responsible_person.created", "inventory_session.created", "inventory_session.completed", "auth.registered"}

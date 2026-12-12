@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import sqlite3
 from html import escape
 
-from fastapi import APIRouter, Cookie, Form, Query, Request
+from fastapi import APIRouter, Cookie, Form, Query
 from fastapi.responses import HTMLResponse
 
 from app import config
-from app.services import auth_service, email_service, tenant_service
+from app.routers.access import require_admin
+from app.services import auth_service, email_service
 from app.views.pages import (
     render_dashboard_page,
     render_forgot_password_page,
@@ -65,58 +67,55 @@ def dashboard(session_token: str | None = Cookie(default=None)) -> HTMLResponse:
 
 @router.get("/users", response_class=HTMLResponse)
 def users_page(
-    request: Request,
     session_token: str | None = Cookie(default=None),
     email: str = Query(default=""),
 ) -> HTMLResponse:
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page("Please log in to access the users page.")
+    user, denied = _users_admin(session_token)
+    return denied or _users_page(user, email)
 
-    return _users_page(request, user, email)
+
+def _users_admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLResponse | None]:
+    return require_admin(
+        session_token,
+        login_message="Please log in to access the users page.",
+        page_title="AI Hackaton Users",
+        denied_message="Only administrators can see and manage user accounts.",
+    )
 
 
 def _users_page(
-    request: Request, user: object, email_filter: str = "", message: str | None = None, message_kind: str = "info"
+    user: sqlite3.Row, email_filter: str = "", message: str | None = None, message_kind: str = "info"
 ) -> HTMLResponse:
-    is_admin = auth_service.is_admin(user["email"])
-    base_url = config.app_base_url() or str(request.base_url).rstrip("/")
     return render_users_page(
         user["email"],
         auth_service.list_users(email_filter),
         email_filter,
         current_user_id=int(user["id"]),
-        is_admin=is_admin,
-        join_link=f"{base_url}/join/{tenant_service.join_code()}" if is_admin else None,
         message=message,
         message_kind=message_kind,
     )
 
 
-def _admin_action(request: Request, session_token: str | None, action) -> HTMLResponse:
-    """Run an admin-only action on the Users page and show the result there."""
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page("Please log in to access the users page.")
-    if not auth_service.is_admin(user["email"]):
-        return _users_page(request, user, message="Only administrators can do that.", message_kind="error")
+def _admin_action(session_token: str | None, action) -> HTMLResponse:
+    """Run an action of the Users page and show the result there."""
+    user, denied = _users_admin(session_token)
+    if denied:
+        return denied
     error, success = action(user)
-    return _users_page(request, user, message=error or success, message_kind="error" if error else "success")
+    return _users_page(user, message=error or success, message_kind="error" if error else "success")
 
 
 @router.post("/users/{user_id}/approve", response_class=HTMLResponse)
-def approve_user(user_id: int, request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+def approve_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
     return _admin_action(
-        request,
         session_token,
         lambda admin: (auth_service.approve_account(admin, user_id), "Account approved. The user can now log in."),
     )
 
 
 @router.post("/users/{user_id}/reject", response_class=HTMLResponse)
-def reject_user(user_id: int, request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+def reject_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
     return _admin_action(
-        request,
         session_token,
         lambda admin: (auth_service.reject_account(user_id), "Account rejected and deleted."),
     )
@@ -125,13 +124,11 @@ def reject_user(user_id: int, request: Request, session_token: str | None = Cook
 @router.post("/users/{user_id}/admin", response_class=HTMLResponse)
 def set_user_admin(
     user_id: int,
-    request: Request,
     session_token: str | None = Cookie(default=None),
     make_admin: str = Form(default=""),
 ) -> HTMLResponse:
     grant = make_admin in {"1", "true", "on", "yes"}
     return _admin_action(
-        request,
         session_token,
         lambda admin: (
             auth_service.set_admin_rights(admin, user_id, grant),
@@ -140,12 +137,24 @@ def set_user_admin(
     )
 
 
-@router.post("/users/join-link", response_class=HTMLResponse)
-def renew_join_link(request: Request, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+@router.post("/users/{user_id}/deactivate", response_class=HTMLResponse)
+def deactivate_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
     return _admin_action(
-        request,
         session_token,
-        lambda admin: (tenant_service.renew_join_link(), "New join link created. The old one no longer works."),
+        lambda admin: (
+            auth_service.deactivate_account(admin, user_id),
+            "Account deactivated. The user is logged out and can't log in.",
+        ),
+    )
+
+
+@router.post("/users/{user_id}/reactivate", response_class=HTMLResponse)
+def reactivate_user(user_id: int, session_token: str | None = Cookie(default=None)) -> HTMLResponse:
+    return _admin_action(
+        session_token,
+        lambda admin: (
+            auth_service.reactivate_account(user_id), "Account reactivated. The user can log in again."
+        ),
     )
 
 

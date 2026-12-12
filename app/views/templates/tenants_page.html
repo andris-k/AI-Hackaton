@@ -46,7 +46,7 @@
                     <tbody>
                         {% for tenant in tenants %}
                         <tr>
-                            <td><strong>{{ tenant.name }}</strong>{% if tenant.is_default %} <span style="color: var(--muted);">(yours)</span>{% endif %}</td>
+                            <td><strong>{{ tenant.name }}</strong>{% if tenant.is_default %} <span style="color: var(--muted);">(yours)</span>{% else %} <span class="mono" style="color: var(--muted);" title="{{ tenant.id }}">{{ tenant.id[:8] }}</span>{% endif %}</td>
                             <td>{% if tenant.suspended %}<span class="badge badge-deleted">Suspended</span>{% elif not tenant.activated %}Invited{% else %}Active{% endif %}</td>
                             <td class="numeric-cell">{{ tenant.users_count }}</td>
                             <td>{{ tenant.created_at | short_time }}</td>

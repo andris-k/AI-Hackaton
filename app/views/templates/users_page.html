@@ -1,15 +1,16 @@
+{# Emails are typed by the users themselves. Keep them out of onsubmit: there, a quote in one would
+   end the text and run the rest as code. data-confirm is only ever text. #}
 <div class="stack">
     <section class="panel wide">
         <div class="page-header">
             <div>
                 <h2>Users</h2>
                 <p class="page-context">
-                    {% if is_admin %}Approve new accounts and choose who is an administrator.{% else %}Browse registered accounts and filter by email.{% endif %}
+                    Approve new accounts, choose who is an administrator, and deactivate people who leave. To invite someone, share the join link in <a href="/organization">Organization</a>.
                 </p>
             </div>
         </div>
 
-        {% if is_admin %}
         <section class="section-card"{% if pending %} style="border-color: var(--warning);"{% endif %}>
             <h3>Waiting for approval <span class="filter-count">{{ pending | length }}</span></h3>
             {% if pending %}
@@ -32,7 +33,7 @@
                                 <form method="post" action="/users/{{ user.id }}/approve">
                                     <button type="submit" class="primary">Approve</button>
                                 </form>
-                                <form method="post" action="/users/{{ user.id }}/reject" onsubmit="return confirm('Reject and delete the request from {{ user.email }}?');">
+                                <form method="post" action="/users/{{ user.id }}/reject" data-confirm="Reject and delete the request from {{ user.email }}?" onsubmit="return confirm(this.dataset.confirm);">
                                     <button type="submit">Reject</button>
                                 </form>
                             </td>
@@ -45,20 +46,6 @@
             <p style="margin: 0; color: var(--muted);">No accounts are waiting.</p>
             {% endif %}
         </section>
-        {% endif %}
-
-        {% if join_link %}
-        <section class="section-card">
-            <h3>Invite colleagues</h3>
-            <p style="margin: 0 0 8px; color: var(--muted);">Share this link with people in your organization. Their accounts still wait for your approval. Create a new link if this one got into the wrong hands.</p>
-            <div class="users-filter-row">
-                <div><input type="text" readonly value="{{ join_link }}" aria-label="Join link" onfocus="this.select()" /></div>
-                <form method="post" action="/users/join-link" onsubmit="return confirm('Create a new link? The old one stops working.');">
-                    <button type="submit">New link</button>
-                </form>
-            </div>
-        </section>
-        {% endif %}
 
         <section class="section-card">
             <form method="get" action="/users">
@@ -88,7 +75,7 @@
                             <th>Email</th>
                             <th style="width: 140px;">Role</th>
                             <th class="col-created" style="width: 190px;">Created</th>
-                            {% if is_admin %}<th class="action-cell" style="width: 200px;"><span class="visually-hidden">Actions</span></th>{% endif %}
+                            <th class="action-cell" style="width: 260px;"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -98,25 +85,54 @@
                             <td>{{ user.email }}{% if user.is_self %} <span style="color: var(--muted);">(you)</span>{% endif %}</td>
                             <td>{% if user.is_admin %}<strong>Administrator</strong>{% else %}User{% endif %}</td>
                             <td class="col-created">{{ user.created_at }}</td>
-                            {% if is_admin %}
                             <td class="action-cell">
                                 {% if not user.is_self %}
                                 <form method="post" action="/users/{{ user.id }}/admin"
-                                      onsubmit="return confirm('{% if user.is_admin %}Remove administrator rights from{% else %}Make{% endif %} {{ user.email }}{% if not user.is_admin %} an administrator{% endif %}?');">
+                                      data-confirm="{% if user.is_admin %}Remove administrator rights from {{ user.email }}?{% else %}Make {{ user.email }} an administrator?{% endif %}" onsubmit="return confirm(this.dataset.confirm);">
                                     <input type="hidden" name="make_admin" value="{{ '' if user.is_admin else '1' }}" />
                                     <button type="submit">{% if user.is_admin %}Remove admin{% else %}Make admin{% endif %}</button>
                                 </form>
+                                <form method="post" action="/users/{{ user.id }}/deactivate"
+                                      data-confirm="Deactivate {{ user.email }}? They are logged out and can't log in." onsubmit="return confirm(this.dataset.confirm);">
+                                    <button type="submit">Deactivate</button>
+                                </form>
                                 {% endif %}
                             </td>
-                            {% endif %}
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-            {% if is_admin %}
-            <p style="margin: 10px 0 0; color: var(--muted);">Administrators can approve accounts, see the audit log, and reopen closed inventory sessions.{% if is_default_tenant %} Accounts named in <code>ADMIN_EMAIL</code> / <code>ADMIN_EMAILS</code> are made administrators again at every start, and manage the tenants.{% endif %}</p>
-            {% endif %}
+            <p style="margin: 10px 0 0; color: var(--muted);">Administrators can approve accounts, import assets from CSV, see the audit log, and reopen closed inventory sessions.{% if is_default_tenant %} Accounts named in <code>ADMIN_EMAIL</code> / <code>ADMIN_EMAILS</code> are made administrators again at every start, and manage the tenants.{% endif %}</p>
         </section>
+
+        {% if deactivated %}
+        <section class="section-card">
+            <h3>Deactivated users <span class="filter-count">{{ deactivated | length }}</span></h3>
+            <p style="margin: 0 0 10px; color: var(--muted);">They can't log in. Their name stays in the history. Reactivated users are ordinary users, also if they were administrators before.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Email</th>
+                            <th class="col-created" style="width: 190px;">Deactivated</th>
+                            <th class="action-cell" style="width: 160px;"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for user in deactivated %}
+                        <tr>
+                            <td>{{ user.email }}</td>
+                            <td class="col-created">{{ user.deactivated_at | short_time }}</td>
+                            <td class="action-cell">
+                                <form method="post" action="/users/{{ user.id }}/reactivate"><button type="submit">Reactivate</button></form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
     </section>
 </div>

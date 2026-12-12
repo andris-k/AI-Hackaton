@@ -11,6 +11,7 @@ from app.services import email_service, tenant_service
 PENDING_LOGIN_MESSAGE = (
     "Your account is waiting for an administrator's approval. You can log in once it has been approved."
 )
+DEACTIVATED_LOGIN_MESSAGE = "Your account has been deactivated. Contact your organization's administrator."
 
 
 def initialize_defaults() -> None:
@@ -71,6 +72,9 @@ def login_user(email: str, password: str) -> tuple[sqlite3.Row | None, str | Non
         if user["status"] != "active":
             audit("auth.login_failed", actor=email, reason="waiting for approval", user_id=user["id"])
             return None, None, PENDING_LOGIN_MESSAGE
+        if user["deactivated_at"]:
+            audit("auth.login_failed", actor=email, reason="deactivated", user_id=user["id"])
+            return None, None, DEACTIVATED_LOGIN_MESSAGE
 
     session_token = _start_session(tenant, user)
     audit("auth.login", user_id=user["id"])
@@ -167,6 +171,34 @@ def set_admin_rights(admin: sqlite3.Row, user_id: int, make_admin: bool) -> str 
     return None
 
 
+def deactivate_account(admin: sqlite3.Row, user_id: int) -> str | None:
+    """Returns an error message, or None when the account was deactivated."""
+    if int(admin["id"]) == user_id:
+        return "You can't deactivate your own account. Ask another administrator."
+    user = auth_repository.find_user_by_id(user_id)
+    if user is not None and tenancy.require().is_default and user["email"].strip().lower() in config.admin_emails():
+        return (
+            "This account is named in ADMIN_EMAIL / ADMIN_EMAILS, so a restart would activate it again. "
+            "Remove it from that setting first."
+        )
+    try:
+        deactivated = auth_repository.deactivate(user_id)
+    except ValueError as error:
+        return str(error)
+    if not deactivated:
+        return "That account does not exist or is not active."
+    audit("auth.account_deactivated", user_id=user_id, email=user["email"])
+    return None
+
+
+def reactivate_account(user_id: int) -> str | None:
+    user = auth_repository.find_user_by_id(user_id)
+    if user is None or not auth_repository.reactivate(user_id):
+        return "That account is not deactivated."
+    audit("auth.account_reactivated", user_id=user_id, email=user["email"])
+    return None
+
+
 def is_admin(email: str | None) -> bool:
     return auth_repository.is_admin(email)
 
@@ -187,8 +219,8 @@ def create_password_reset_link(email: str) -> tuple[str | None, str | None]:
     tenant = tenants_repo.to_tenant(row)
     with tenancy.use(tenant):
         user = auth_repository.find_user_by_email(email)
-        if user is None:
-            audit("auth.password_reset_requested", actor=email, account_exists=False)
+        if user is None or user["deactivated_at"]:
+            audit("auth.password_reset_requested", actor=email, account_exists=user is not None)
             return None, None
         token, _ = auth_repository.create_reset_token(user["id"])
         audit("auth.password_reset_requested", actor=email, account_exists=True, user_id=user["id"])

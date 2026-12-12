@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -16,12 +17,11 @@ from app.logging_config import audit, audit_many
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import locations_repository as locations_repo
 from app.repositories import responsible_persons_repository as persons_repo
+from app.routers.access import require_admin
 from app.services import asset_import_service as import_svc
-from app.services import auth_service
-from app.views.pages import render_fixed_asset_import_page, render_login_page
+from app.views.pages import render_fixed_asset_import_page
 
 router = APIRouter()
-_LOGIN_MESSAGE = "Please log in to import fixed assets."
 # Uploads wait here between preview and confirm. Not under the uploads folder,
 # which is served publicly.
 _PENDING_DIR = Path(tempfile.gettempdir()) / "asset-registry-imports"
@@ -57,19 +57,28 @@ def _preview(data: bytes) -> import_svc.ImportPreview:
     )
 
 
+def _admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLResponse | None]:
+    return require_admin(
+        session_token,
+        login_message="Please log in to import fixed assets.",
+        page_title="AI Hackaton Import Fixed Assets",
+        denied_message="Only administrators can import fixed assets. Ask one of them to import your file.",
+    )
+
+
 @router.get("/fixed-assets/import", response_class=HTMLResponse)
 def import_page(session_token: str | None = Cookie(default=None)) -> HTMLResponse:
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page(_LOGIN_MESSAGE)
+    user, denied = _admin(session_token)
+    if denied:
+        return denied
     return render_fixed_asset_import_page(user["email"])
 
 
 @router.get("/fixed-assets/import/template.csv")
 def import_template(session_token: str | None = Cookie(default=None)) -> Response:
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page(_LOGIN_MESSAGE)
+    user, denied = _admin(session_token)
+    if denied:
+        return denied
     return Response(
         content=import_svc.template_csv().encode("utf-8-sig"),  # the BOM makes Excel read UTF-8
         media_type="text/csv",
@@ -82,9 +91,9 @@ async def upload_import_file(
     session_token: str | None = Cookie(default=None),
     file: UploadFile | None = File(default=None),
 ) -> HTMLResponse:
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page(_LOGIN_MESSAGE)
+    user, denied = _admin(session_token)
+    if denied:
+        return denied
     if file is None or not (file.filename or "").strip():
         return render_fixed_asset_import_page(user["email"], message="Choose a CSV file to upload.", message_kind="error")
 
@@ -111,9 +120,9 @@ def confirm_import(
     token: str = Form(default=""),
     filename: str = Form(default=""),
 ) -> HTMLResponse:
-    user = auth_service.current_user(session_token)
-    if user is None:
-        return render_login_page(_LOGIN_MESSAGE)
+    user, denied = _admin(session_token)
+    if denied:
+        return denied
     path = _pending_path(int(user["id"]), token)
     if path is None or not path.exists():
         return render_fixed_asset_import_page(

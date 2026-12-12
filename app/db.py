@@ -75,7 +75,8 @@ def initialize_database() -> None:
                 status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('pending', 'active')),
                 is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
                 approved_at TEXT,
-                approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL
+                approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                deactivated_at TEXT
             )
             """
         )
@@ -86,6 +87,7 @@ def initialize_database() -> None:
             ("is_admin", "INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))"),
             ("approved_at", "TEXT"),
             ("approved_by_user_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+            ("deactivated_at", "TEXT"),
         ):
             if column_name not in user_columns:
                 connection.execute(f"ALTER TABLE users ADD COLUMN {column_name} {column_definition}")
@@ -725,6 +727,7 @@ def ensure_configured_admins() -> None:
             UPDATE users
             SET is_admin = 1,
                 status = 'active',
+                deactivated_at = NULL,
                 approved_at = COALESCE(approved_at, ?)
             WHERE lower(email) IN ({placeholders})
             """,
@@ -732,7 +735,9 @@ def ensure_configured_admins() -> None:
         )
 
 
-_USER_COLUMNS = "id, email, password_hash, created_at, status, is_admin, approved_at"
+_USER_COLUMNS = "id, email, password_hash, created_at, status, is_admin, approved_at, deactivated_at"
+# Approved and not deactivated.
+_CAN_LOG_IN = "status = 'active' AND deactivated_at IS NULL"
 
 
 def create_user(email: str, password: str, *, status: str = "active", is_admin: bool = False) -> sqlite3.Row:
@@ -772,7 +777,7 @@ def list_users(email_filter: str | None = None) -> list[sqlite3.Row]:
         if email_filter:
             cursor = connection.execute(
                 """
-                SELECT id, email, created_at, status, is_admin, approved_at
+                SELECT id, email, created_at, status, is_admin, approved_at, deactivated_at
                 FROM users
                 WHERE lower(email) LIKE lower(?)
                 ORDER BY email ASC
@@ -781,7 +786,7 @@ def list_users(email_filter: str | None = None) -> list[sqlite3.Row]:
             )
         else:
             cursor = connection.execute(
-                "SELECT id, email, created_at, status, is_admin, approved_at FROM users ORDER BY email ASC"
+                "SELECT id, email, created_at, status, is_admin, approved_at, deactivated_at FROM users ORDER BY email ASC"
             )
         return cursor.fetchall()
 
@@ -791,7 +796,7 @@ def is_admin_email(email: str | None) -> bool:
         return False
     with db_session() as connection:
         row = connection.execute(
-            "SELECT 1 FROM users WHERE lower(email) = lower(?) AND is_admin = 1 AND status = 'active'",
+            f"SELECT 1 FROM users WHERE lower(email) = lower(?) AND is_admin = 1 AND {_CAN_LOG_IN}",
             (email.strip(),),
         ).fetchone()
         return row is not None
@@ -800,7 +805,7 @@ def is_admin_email(email: str | None) -> bool:
 def list_admin_emails() -> list[str]:
     with db_session() as connection:
         rows = connection.execute(
-            "SELECT email FROM users WHERE is_admin = 1 AND status = 'active' ORDER BY email"
+            f"SELECT email FROM users WHERE is_admin = 1 AND {_CAN_LOG_IN} ORDER BY email"
         ).fetchall()
         return [str(row["email"]) for row in rows]
 
@@ -843,19 +848,53 @@ def set_user_admin(user_id: int, is_admin: bool) -> bool:
     is no such account. Raises ValueError rather than remove the last admin."""
     with db_session() as connection:
         user = connection.execute(
-            "SELECT is_admin FROM users WHERE id = ? AND status = 'active'",
+            f"SELECT is_admin FROM users WHERE id = ? AND {_CAN_LOG_IN}",
             (user_id,),
         ).fetchone()
         if user is None:
             return False
         if not is_admin and user["is_admin"]:
             admins = connection.execute(
-                "SELECT COUNT(*) FROM users WHERE is_admin = 1 AND status = 'active'"
+                f"SELECT COUNT(*) FROM users WHERE is_admin = 1 AND {_CAN_LOG_IN}"
             ).fetchone()[0]
             if admins <= 1:
                 raise ValueError("There must be at least one administrator.")
         connection.execute("UPDATE users SET is_admin = ? WHERE id = ?", (int(is_admin), user_id))
         return True
+
+
+def deactivate_user(user_id: int) -> bool:
+    """Block an approved account: it is logged out, its reset links stop working and
+    it loses admin rights. The row stays, because sessions and history refer to it.
+    Returns False if there is no such account. Raises ValueError for the last admin."""
+    now = _utc_now_text()
+    with db_session() as connection:
+        user = connection.execute(
+            f"SELECT is_admin FROM users WHERE id = ? AND {_CAN_LOG_IN}", (user_id,)
+        ).fetchone()
+        if user is None:
+            return False
+        if user["is_admin"]:
+            admins = connection.execute(
+                f"SELECT COUNT(*) FROM users WHERE is_admin = 1 AND {_CAN_LOG_IN}"
+            ).fetchone()[0]
+            if admins <= 1:
+                raise ValueError("There must be at least one administrator.")
+        connection.execute("UPDATE users SET deactivated_at = ?, is_admin = 0 WHERE id = ?", (now, user_id))
+        connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        connection.execute(
+            "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL", (now, user_id)
+        )
+        return True
+
+
+def reactivate_user(user_id: int) -> bool:
+    """Let a deactivated account log in again, as an ordinary user."""
+    with db_session() as connection:
+        cursor = connection.execute(
+            "UPDATE users SET deactivated_at = NULL WHERE id = ? AND deactivated_at IS NOT NULL", (user_id,)
+        )
+        return cursor.rowcount > 0
 
 
 def update_user_password(user_id: int, password: str) -> None:
@@ -888,7 +927,8 @@ def get_session(token: str) -> sqlite3.Row | None:
             SELECT sessions.id, sessions.user_id, sessions.token, sessions.created_at, sessions.expires_at, users.email
             FROM sessions
             JOIN users ON users.id = sessions.user_id
-            WHERE sessions.token = ? AND sessions.expires_at > ? AND users.status = 'active'
+            WHERE sessions.token = ? AND sessions.expires_at > ?
+              AND users.status = 'active' AND users.deactivated_at IS NULL
             """,
             (token, now_text),
         )

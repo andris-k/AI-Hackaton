@@ -74,7 +74,7 @@ class ReportPDF(FPDF):
         self.cell(0, 9, title, new_x="LMARGIN", new_y="NEXT")
         self.set_font(FONT, "", 10)
         self.set_text_color(*MUTED)
-        self.cell(0, 6, subtitle, new_x="LMARGIN", new_y="NEXT")
+        self.multi_cell(0, 6, subtitle, align="L", new_x="LMARGIN", new_y="NEXT")
         self.ln(4)
 
     def summary_tiles(self, tiles: Sequence[tuple[str, str, tuple[int, int, int]]]) -> None:

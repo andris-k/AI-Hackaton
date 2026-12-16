@@ -694,34 +694,94 @@ td a { font-weight: 500; }
 /* Filters                                                             */
 /* ------------------------------------------------------------------ */
 
-.filter-panel {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
-}
-.filter-panel > summary {
+/* Asset list: search, dropdown menus and removable chips */
+.filter-bar { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-search { display: flex; flex: 1 1 280px; max-width: 460px; gap: 6px; }
+.filter-search input { min-width: 0; }
+.filter-menu { position: relative; }
+.filter-menu > summary {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 11px 16px;
+    height: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-size: 0.86rem;
+    font-weight: 500;
     cursor: pointer;
-    font-weight: 600;
-    font-size: 0.9rem;
     list-style: none;
+    user-select: none;
 }
-.filter-panel > summary::-webkit-details-marker { display: none; }
-.filter-panel > summary::before {
+.filter-menu > summary::-webkit-details-marker { display: none; }
+.filter-menu > summary::after {
     content: "";
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
     border-right: 2px solid var(--muted);
     border-bottom: 2px solid var(--muted);
-    transform: rotate(-45deg);
-    transition: transform 0.15s ease;
+    transform: rotate(45deg);
 }
-.filter-panel[open] > summary::before { transform: rotate(45deg); }
-.filter-panel[open] > summary { border-bottom: 1px solid var(--line); }
+.filter-menu > summary:hover { background: var(--surface-alt); }
+.filter-menu[open] > summary { border-color: var(--accent); }
+.filter-menu-body {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 20;
+    display: grid;
+    gap: 12px;
+    width: 260px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+}
+.filter-menu-wide { width: 340px; }
+.filter-options { display: grid; max-height: 280px; overflow-y: auto; }
+.filter-options label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 6px;
+    border-radius: 4px;
+    font-size: 0.86rem;
+    font-weight: 400;
+    cursor: pointer;
+}
+.filter-options label:hover { background: var(--row-hover); }
+.filter-options input { flex: none; }
+.filter-range { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.filter-range legend { margin-bottom: 5px; padding: 0; color: var(--ink-soft); font-size: 0.8rem; font-weight: 600; }
+.filter-range input { flex: 1; min-width: 0; }
+
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.82rem; }
+.filter-chip {
+    max-width: 100%;
+    padding: 3px 10px;
+    border: 1px solid var(--accent-line);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    overflow-wrap: anywhere;
+}
+.filter-chip:hover { border-color: var(--accent); text-decoration: none; }
+.filter-clear { margin-left: 6px; }
+
+.list-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 12px; }
+.list-heading h3, .list-heading p { margin: 0; }
+.list-heading p { color: var(--muted); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 760px) {
+    .filter-search { flex-basis: 100%; max-width: none; }
+    /* Menus open across the whole bar, so they never run off the screen. */
+    .filter-menu { position: static; }
+    .filter-menu-body { right: 0; width: auto; }
+}
+
 .filter-count {
     padding: 1px 8px;
     border-radius: 999px;
@@ -736,10 +796,6 @@ td a { font-weight: 500; }
     gap: 12px 14px;
     align-items: end;
 }
-.filter-panel .filter-form { padding: 14px 16px 16px; }
-.filter-form .asset-form-row { display: contents; }
-.filter-form select[multiple] { min-height: 98px; }
-.filter-form > .asset-form-row:first-of-type > div:nth-child(2) { grid-row: span 2; }
 .filter-actions {
     grid-column: 1 / -1;
     display: flex;

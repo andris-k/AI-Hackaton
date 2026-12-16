@@ -1,7 +1,3 @@
-{% set ns = namespace(active=0) %}
-{% for key in ["name", "category", "location", "initial_value_from", "initial_value_to", "responsible_person", "registration_date_from", "registration_date_to"] %}
-    {% if filters[key] %}{% set ns.active = ns.active + 1 %}{% endif %}
-{% endfor %}
 <div class="assets-grid">
     <section class="panel">
         <div class="page-header">
@@ -11,100 +7,94 @@
             </div>
             <div class="page-actions">
                 <a href="/fixed-asset-categories">Manage categories</a>
-                <a href="/fixed-assets/report.pdf">Download PDF report</a>
-                <a href="{{ labels_href }}" title="QR labels for the assets that match the filters, 21 per A4 sheet">Print QR labels{% if ns.active %} ({{ total_assets }}){% endif %}</a>
+                <a href="{{ report_href }}" title="Report of the assets that match the filters">Download PDF report{% if active_filters %} ({{ total_assets }}){% endif %}</a>
+                <a href="{{ labels_href }}" title="QR labels for the assets that match the filters, 21 per A4 sheet">Print QR labels{% if active_filters %} ({{ total_assets }}){% endif %}</a>
                 <a class="primary" href="{{ add_asset_href }}">+ Add fixed asset</a>
             </div>
         </div>
 
-        <div class="summary-grid">
-            <article class="summary-card">
-                <p>{% if ns.active %}Matching assets{% else %}Total assets{% endif %}</p>
-                <strong>{{ total_assets }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Showing</p>
-                <strong>{{ start_row }}–{{ end_row }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Page</p>
-                <strong>{{ page }} of {{ total_pages }}</strong>
-            </article>
-            <article class="summary-card">
-                <p>Active filters</p>
-                <strong>{{ ns.active }}</strong>
-            </article>
-        </div>
+        <form method="get" action="/fixed-assets" class="filter-bar" id="asset-filters" autocomplete="off">
+            <input type="hidden" name="page_size" value="{{ page_size }}" />
+            <div class="filter-search" role="search">
+                <input name="name" type="search" value="{{ filters.name }}" placeholder="Search by name…" aria-label="Search by name" />
+                <button type="submit" class="btn-secondary">Search</button>
+            </div>
 
-        <details class="filter-panel" {% if ns.active %}open{% endif %}>
-            <summary>Filters {% if ns.active %}<span class="filter-count">{{ ns.active }} active</span>{% endif %}</summary>
-            <form method="get" action="/fixed-assets" class="filter-form">
-                <input type="hidden" name="page" value="1" />
-                <input type="hidden" name="page_size" value="{{ page_size }}" />
-                <div class="asset-form-row">
-                    <div>
-                        <label for="filter_name">Name</label>
-                        <input id="filter_name" name="name" type="search" value="{{ filters.name }}" placeholder="Contains…" />
+            {% macro count_badge(count) %}{% if count %}<span class="filter-count">{{ count }}</span>{% endif %}{% endmacro %}
+
+            <details class="filter-menu" name="asset-filter">
+                <summary>Category {{ count_badge(selected_category_filters | length) }}</summary>
+                <div class="filter-menu-body">
+                    <div class="filter-options" role="group" aria-label="Category">
+                        {% for category_name in category_filter_options %}
+                        <label><input type="checkbox" name="category" value="{{ category_name }}" {% if category_name in selected_category_filters %}checked{% endif %} /> {{ category_name }}</label>
+                        {% else %}
+                        <p class="page-context">No categories yet.</p>
+                        {% endfor %}
                     </div>
-                    <div>
-                        <label for="filter_category">Category <span class="mono">(Ctrl+click for several)</span></label>
-                        <select id="filter_category" name="category" multiple size="4">
-                            {% for category_name in category_filter_options %}
-                            <option value="{{ category_name }}" {% if category_name in selected_category_filters %}selected{% endif %}>{{ category_name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+                    <button type="submit">Apply</button>
                 </div>
-                <div class="asset-form-row">
-                    <div>
-                        <label for="filter_location">Location <span class="mono">(Ctrl+click for several)</span></label>
-                        <select id="filter_location" name="location" multiple size="4">
-                            {% for value, label in location_filter_options %}
-                            <option value="{{ value }}" {% if value in selected_location_filters %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
+            </details>
+
+            <details class="filter-menu" name="asset-filter">
+                <summary>Location {{ count_badge(selected_location_filters | length) }}</summary>
+                <div class="filter-menu-body">
+                    <div class="filter-options" role="group" aria-label="Location">
+                        {% for value, label in location_filter_options %}
+                        <label><input type="checkbox" name="location" value="{{ value }}" {% if value in selected_location_filters %}checked{% endif %} /> {{ label }}</label>
+                        {% endfor %}
                     </div>
+                    <button type="submit">Apply</button>
                 </div>
-                <div class="asset-form-row">
-                    <div>
-                        <label for="filter_initial_value_from">Initial value from</label>
-                        <input id="filter_initial_value_from" name="initial_value_from" type="number" step="0.01" min="0" value="{{ filters.initial_value_from }}" />
+            </details>
+
+            <details class="filter-menu" name="asset-filter">
+                <summary>Person {{ count_badge(1 if filters.responsible_person else 0) }}</summary>
+                <div class="filter-menu-body">
+                    <div class="filter-options" role="radiogroup" aria-label="Responsible person">
+                        <label><input type="radio" name="responsible_person" value="" {% if not filters.responsible_person %}checked{% endif %} /> Anyone</label>
+                        {% for person_name in person_filter_options %}
+                        <label><input type="radio" name="responsible_person" value="{{ person_name }}" {% if person_name == filters.responsible_person %}checked{% endif %} /> {{ person_name }}</label>
+                        {% endfor %}
                     </div>
-                    <div>
-                        <label for="filter_initial_value_to">Initial value to</label>
-                        <input id="filter_initial_value_to" name="initial_value_to" type="number" step="0.01" min="0" value="{{ filters.initial_value_to }}" />
-                    </div>
+                    <button type="submit">Apply</button>
                 </div>
-                <div class="asset-form-row">
-                    <div>
-                        <label for="filter_responsible_person">Responsible person</label>
-                        <select id="filter_responsible_person" name="responsible_person">
-                            <option value="">Anyone</option>
-                            {% for person_name in person_filter_options %}
-                            <option value="{{ person_name }}" {% if person_name == filters.responsible_person %}selected{% endif %}>{{ person_name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter_registration_date_from">Registered from</label>
-                        <input id="filter_registration_date_from" name="registration_date_from" type="date" value="{{ filters.registration_date_from }}" />
-                    </div>
+            </details>
+
+            <details class="filter-menu" name="asset-filter">
+                <summary>More {{ count_badge((1 if filters.initial_value_from or filters.initial_value_to else 0) + (1 if filters.registration_date_from or filters.registration_date_to else 0)) }}</summary>
+                <div class="filter-menu-body filter-menu-wide">
+                    <fieldset class="filter-range">
+                        <legend>Initial value</legend>
+                        <input name="initial_value_from" type="number" step="0.01" min="0" value="{{ filters.initial_value_from }}" placeholder="From" aria-label="Initial value from" />
+                        <span aria-hidden="true">–</span>
+                        <input name="initial_value_to" type="number" step="0.01" min="0" value="{{ filters.initial_value_to }}" placeholder="To" aria-label="Initial value to" />
+                    </fieldset>
+                    <fieldset class="filter-range">
+                        <legend>Registered</legend>
+                        <input name="registration_date_from" type="date" value="{{ filters.registration_date_from }}" aria-label="Registered from" />
+                        <span aria-hidden="true">–</span>
+                        <input name="registration_date_to" type="date" value="{{ filters.registration_date_to }}" aria-label="Registered to" />
+                    </fieldset>
+                    <button type="submit">Apply</button>
                 </div>
-                <div class="asset-form-row">
-                    <div>
-                        <label for="filter_registration_date_to">Registered to</label>
-                        <input id="filter_registration_date_to" name="registration_date_to" type="date" value="{{ filters.registration_date_to }}" />
-                    </div>
-                </div>
-                <div class="filter-actions">
-                    <button type="submit">Apply filters</button>
-                    {% if ns.active %}<a href="{{ clear_filters_href }}">Clear filters</a>{% endif %}
-                </div>
-            </form>
-        </details>
+            </details>
+        </form>
+
+        {% if active_filters %}
+        <div class="filter-chips" aria-label="Active filters">
+            {% for filter in active_filters %}
+            <a class="filter-chip" href="{{ filter.remove_href }}" aria-label="Remove filter {{ filter.label }}: {{ filter.value }}">{{ filter.label }}: <strong>{{ filter.value }}</strong> <span aria-hidden="true">✕</span></a>
+            {% endfor %}
+            <a class="filter-clear" href="{{ clear_filters_href }}">Clear all</a>
+        </div>
+        {% endif %}
 
         <section class="section-card">
-            <h3>Registered fixed assets</h3>
+            <div class="list-heading">
+                <h3>Registered fixed assets</h3>
+                <p>{% if active_filters %}{{ "{:,}".format(total_assets) }} of {{ "{:,}".format(registered_assets) }} assets{% else %}{{ "{:,}".format(total_assets) }} asset{{ "" if total_assets == 1 else "s" }}{% endif %}</p>
+            </div>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -154,7 +144,7 @@
                         {% else %}
                         <tr>
                             <td colspan="8" style="padding: 28px 12px; text-align: center; color: var(--muted);">
-                                No fixed assets match.{% if ns.active %} <a href="{{ clear_filters_href }}">Clear filters</a>{% endif %}
+                                No fixed assets match.{% if active_filters %} <a href="{{ clear_filters_href }}">Clear filters</a>{% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -181,3 +171,41 @@
         </div>
     </section>
 </div>
+
+<script>
+    (function () {
+        const form = document.getElementById("asset-filters");
+        const menus = Array.from(form.querySelectorAll("details.filter-menu"));
+
+        // Closing without Apply puts the choices back to what the list shows.
+        function discard() {
+            menus.forEach((menu) => {
+                menu.open = false;
+                menu.querySelectorAll("input").forEach((input) => {
+                    if (input.type === "checkbox" || input.type === "radio") input.checked = input.defaultChecked;
+                    else input.value = input.defaultValue;
+                });
+            });
+        }
+
+        document.addEventListener("click", (event) => {
+            if (menus.some((menu) => menu.open) && !form.contains(event.target)) discard();
+        });
+        document.addEventListener("keydown", (event) => {
+            const open = menus.find((menu) => menu.open);
+            if (event.key !== "Escape" || !open) return;
+            discard();
+            open.querySelector("summary").focus();
+        });
+        // For browsers where <details name> does not close the other menus.
+        menus.forEach((menu) => menu.addEventListener("toggle", () => {
+            if (menu.open) menus.forEach((other) => { if (other !== menu) other.open = false; });
+        }));
+        // Keep empty filters out of the address.
+        form.addEventListener("formdata", (event) => {
+            for (const [key, value] of Array.from(event.formData)) {
+                if (value === "") event.formData.delete(key);
+            }
+        });
+    })();
+</script>

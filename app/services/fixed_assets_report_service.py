@@ -1,4 +1,4 @@
-"""PDF register of all fixed assets."""
+"""PDF register of fixed assets: all of them, or those matching the list filters."""
 
 from __future__ import annotations
 
@@ -50,7 +50,8 @@ def _category_summary(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     return sorted(by_category.values(), key=lambda e: e["category"].casefold())
 
 
-def build_fixed_assets_report(assets: Sequence[Mapping[str, Any]]) -> bytes:
+def build_fixed_assets_report(assets: Sequence[Mapping[str, Any]], filters_text: str = "") -> bytes:
+    """``filters_text`` says what ``assets`` was filtered by; empty when it is the whole register."""
     generated = utc_now_label()
     rows = _rows(assets)
     categories = _category_summary(rows)
@@ -59,7 +60,11 @@ def build_fixed_assets_report(assets: Sequence[Mapping[str, Any]]) -> bytes:
 
     pdf = ReportPDF("Fixed assets register", generated)
     pdf.add_page()
-    pdf.report_heading("Fixed assets report", f"All registered fixed assets  ·  as of {generated}")
+    scope = "Filtered fixed assets" if filters_text else "All registered fixed assets"
+    subtitle = f"{scope}  ·  as of {generated}"
+    if filters_text:
+        subtitle += f"\nFilters: {filters_text}"
+    pdf.report_heading("Fixed assets report", subtitle)
 
     pdf.summary_tiles([
         ("Fixed assets", str(len(rows)), INK),
@@ -70,7 +75,7 @@ def build_fixed_assets_report(assets: Sequence[Mapping[str, Any]]) -> bytes:
 
     if not rows:
         pdf.section("Fixed assets")
-        pdf.empty_state("No fixed assets are registered.")
+        pdf.empty_state("No fixed assets match the filters." if filters_text else "No fixed assets are registered.")
         return bytes(pdf.output())
 
     headings = FontFace(emphasis="BOLD", color=MUTED, fill_color=HEAD_BG)

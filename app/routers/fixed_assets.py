@@ -148,15 +148,41 @@ def fixed_assets_page(
 
 
 @router.get("/fixed-assets/report.pdf")
-def fixed_assets_pdf_report(session_token: str | None = Cookie(default=None)) -> Response:
+def fixed_assets_pdf_report(
+    session_token: str | None = Cookie(default=None),
+    name: str = Query(default=""),
+    category: list[str] = Query(default=[]),
+    location: list[str] = Query(default=[]),
+    initial_value_from: str = Query(default=""),
+    initial_value_to: str = Query(default=""),
+    responsible_person: str = Query(default=""),
+    registration_date_from: str = Query(default=""),
+    registration_date_to: str = Query(default=""),
+) -> Response:
+    """PDF report of every asset matching the list filters."""
     user = auth_service.current_user(session_token)
     if user is None:
         return render_login_page("Please log in to download fixed asset reports.")
 
-    assets = assets_repo.list_assets()
+    filters = assets_service.build_filters(
+        name=name,
+        category=category,
+        location=location,
+        initial_value_from=initial_value_from,
+        initial_value_to=initial_value_to,
+        responsible_person=responsible_person,
+        registration_date_from=registration_date_from,
+        registration_date_to=registration_date_to,
+    )
+    # Clears values that are not numbers, as the list does, so both show the same assets.
+    assets_service.validate_list_filters(filters)
+    filters_text = "; ".join(
+        f"{entry['label']}: {entry['value']}" for entry in assets_service.describe_filters(filters)
+    )
+    assets = assets_repo.list_assets(filters=filters)
     audit("asset.report_downloaded", asset_count=len(assets))
     return Response(
-        content=assets_report_svc.build_fixed_assets_report(assets),
+        content=assets_report_svc.build_fixed_assets_report(assets, filters_text),
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="{assets_report_svc.report_filename()}"',

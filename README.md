@@ -141,6 +141,7 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/fixed-asset-categories/{category_id}/edit` - fixed asset category edit page
 * `/fixed-assets/import` - import fixed assets from a CSV file: upload, preview, confirm (administrators only)
 * `/fixed-assets/import/template.csv` - CSV template for the import
+* `/fixed-assets/report.pdf` - PDF report of the assets matching the list filters
 * `/fixed-assets/labels.pdf` - QR labels for the assets matching the list filters (A4, 3 × 7 labels of 63.5 × 38.1 mm)
 * `/fixed-assets/id/{fixed_asset_id}/label.pdf` - QR label for one asset
 * `/inventory-sessions/id/{session_id}/count` - counting workspace of an Active session (desktop and phone): counting location, progress, scan or search to add, filter tabs (opens on what is left to count), and a compact list that saves every change at once

@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.db import NO_LOCATION_FILTER
+
 MIN_PAGE_SIZE = 1
 MAX_PAGE_SIZE = 100
 MAX_TEXT_LEN = 100
@@ -43,6 +45,35 @@ def _split_values(value: str | list[str]) -> list[str]:
     """A multi-value filter from a list (query string) or a comma-separated string."""
     values = value if isinstance(value, list) else value.split(",")
     return [item.strip() for item in values if item.strip()]
+
+
+def describe_filters(filters: dict[str, Any]) -> list[dict[str, Any]]:
+    """The active filters, one entry for each value that can be removed.
+
+    ``label`` and ``value`` are for display; ``without`` is the same filters with
+    this one removed. A from/to pair is a single entry.
+    """
+    entries: list[dict[str, Any]] = []
+
+    def add(label: str, value: str, **changes: Any) -> None:
+        entries.append({"label": label, "value": value, "without": {**filters, **changes}})
+
+    if filters["name"]:
+        add("Name", filters["name"], name="")
+    for key, label in (("category", "Category"), ("location", "Location")):
+        values = filters[f"{key}_values"]
+        for value in values:
+            rest = [other for other in values if other != value]
+            shown = "No location" if key == "location" and value == NO_LOCATION_FILTER else value
+            add(label, shown, **{key: ",".join(rest), f"{key}_values": rest})
+    if filters["responsible_person"]:
+        add("Person", filters["responsible_person"], responsible_person="")
+    for key, label in (("initial_value", "Value"), ("registration_date", "Registered")):
+        low, high = filters[f"{key}_from"], filters[f"{key}_to"]
+        if low or high:
+            text = f"{low} – {high}" if low and high else f"from {low}" if low else f"up to {high}"
+            add(label, text, **{f"{key}_from": "", f"{key}_to": ""})
+    return entries
 
 
 def normalize_paging(page: int, page_size: int, total_items: int) -> tuple[int, int, int]:

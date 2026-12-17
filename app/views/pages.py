@@ -13,6 +13,7 @@ from app.repositories import audit_repository
 from app.repositories import auth_repository
 from app.services import asset_labels_service as labels_svc
 from app.services import audit_view_service as audit_view
+from app.services import fixed_assets_service as assets_service
 from app.services import tenant_service
 from app.repositories import fixed_assets_repository as assets_repo
 from app.repositories import inventory_sessions_repository as sessions_repository
@@ -462,6 +463,24 @@ def _person_choices(current_id: object = None, current_name: object = None) -> l
     return choices
 
 
+def _asset_filter_params(filters: dict[str, object]) -> list[tuple[str, str]]:
+    """Query parameters for the active asset filters. Categories and locations are
+    repeated, one per value, because their names may contain commas."""
+    params = [("name", filters.get("name"))]
+    params += [("category", value) for value in filters.get("category_values", [])]
+    params += [("location", value) for value in filters.get("location_values", [])]
+    params += [(key, filters.get(key)) for key in (
+        "initial_value_from", "initial_value_to", "responsible_person",
+        "registration_date_from", "registration_date_to",
+    )]
+    return [(key, str(value)) for key, value in params if value]
+
+
+def _assets_list_href(filters: dict[str, object], page_size: int, page: int = 1) -> str:
+    query = [("page", str(page)), ("page_size", str(page_size)), *_asset_filter_params(filters)]
+    return f"/fixed-assets?{urlencode(query)}"
+
+
 def render_fixed_assets_page(
     current_email: str,
     fixed_assets: list[object],
@@ -474,20 +493,12 @@ def render_fixed_assets_page(
     message_kind: str = "info",
 ) -> HTMLResponse:
     category_filter_options = [str(category["name"]) for category in assets_repo.list_categories()]
-    selected_category_filters = [
-        value.strip()
-        for value in str(filters.get("category", "")).split(",")
-        if value.strip()
-    ]
+    selected_category_filters = filters["category_values"]
     location_filter_options = [
         (NO_LOCATION_FILTER, "No location"),
         *((str(location["name"]), str(location["name"])) for location in locations_repository.list_all()),
     ]
-    selected_location_filters = [
-        value.strip()
-        for value in str(filters.get("location", "")).split(",")
-        if value.strip()
-    ]
+    selected_location_filters = filters["location_values"]
     person_filter_options = [person["name"] for person in _person_choices()]
     selected_person = str(filters.get("responsible_person", ""))
     if selected_person and selected_person not in person_filter_options:
@@ -526,18 +537,13 @@ def render_fixed_assets_page(
     }
 
     def page_link(target_page: int) -> str:
-        query = {**base_query, "page": str(target_page)}
-        return f"/fixed-assets?{urlencode(query)}"
+        return _assets_list_href(filters, page_size, target_page)
 
     add_asset_query = {**base_query, "page": str(page)}
-    labels_query = [
-        ("name", filters.get("name", "")),
-        *(("category", value) for value in selected_category_filters),
-        *(("location", value) for value in selected_location_filters),
-        *((key, filters.get(key, "")) for key in (
-            "initial_value_from", "initial_value_to", "responsible_person",
-            "registration_date_from", "registration_date_to",
-        )),
+    export_query = urlencode(_asset_filter_params(filters))
+    active_filters = [
+        {**entry, "remove_href": _assets_list_href(entry["without"], page_size)}
+        for entry in assets_service.describe_filters(filters)
     ]
     content = _render_template(
         "fixed_assets_page.html",
@@ -556,7 +562,10 @@ def render_fixed_assets_page(
         start_row=start_row,
         end_row=end_row,
         add_asset_href=f"/fixed-assets/add?{urlencode(add_asset_query)}",
-        labels_href=f"/fixed-assets/labels.pdf?{urlencode([(k, v) for k, v in labels_query if v])}",
+        labels_href=f"/fixed-assets/labels.pdf?{export_query}",
+        report_href=f"/fixed-assets/report.pdf?{export_query}",
+        active_filters=active_filters,
+        registered_assets=assets_repo.count_assets() if active_filters else total_assets,
         clear_filters_href=f"/fixed-assets?page=1&page_size={page_size}",
         previous_page_href=page_link(previous_page) if page > 1 else None,
         next_page_href=page_link(next_page) if page < total_pages else None,
@@ -633,7 +642,7 @@ def render_fixed_asset_details_page(
             for row in (count_sessions or [])
         ],
         edit_href=f"/fixed-assets/id/{fixed_asset['id']}/edit?{urlencode(back_query)}",
-        back_href=f"/fixed-assets?{urlencode(back_query)}",
+        back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
         "AI Hackaton Fixed Asset Details",
@@ -699,7 +708,7 @@ def render_edit_fixed_asset_page(
         persons=_person_choices(),
         selected_person_id=str(fixed_asset["responsible_person_id"] or ""),
         details_href=f"/fixed-assets/id/{fixed_asset['id']}?{urlencode(back_query)}",
-        back_href=f"/fixed-assets?{urlencode(back_query)}",
+        back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
         "AI Hackaton Edit Fixed Asset",
@@ -760,7 +769,7 @@ def render_add_fixed_asset_page(
         selected_location_id=form_data.get("location_id", ""),
         persons=_person_choices(),
         selected_person_id=form_data.get("responsible_person_id", ""),
-        back_href=f"/fixed-assets?{urlencode(back_query)}",
+        back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
         "AI Hackaton Add Fixed Asset",

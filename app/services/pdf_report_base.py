@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +20,13 @@ LINE = (226, 231, 236)
 HEAD_BG = (244, 246, 248)
 SUCCESS = (20, 121, 79)
 DANGER = (196, 53, 43)
+
+# Tables
+ROW_LINE_HEIGHT = 4.8
+CELL_PADDING = (1.2, 1.5)  # vertical, horizontal
+
+# Whitespace other than a plain space, and soft hyphens: left to fpdf2 to wrap.
+_SPECIAL_BREAKS = re.compile(r"[^\S ]|[\u00ad\u200b]")
 
 
 def utc_now_label() -> str:
@@ -114,3 +122,141 @@ class ReportPDF(FPDF):
         self.set_font(FONT, "", 8.5)
         self.set_text_color(*INK)
         self.set_draw_color(*LINE)
+
+    def text_table(
+        self,
+        *,
+        col_widths: Sequence[float],
+        aligns: Sequence[str],
+        headings: Sequence[str],
+        rows: Iterable[Sequence[str]],
+        total: Mapping[int, str],
+        muted_columns: Sequence[int] = (),
+    ) -> None:
+        """Table of plain text with any number of rows, and a total row at the end.
+
+        Looks like ``FPDF.table()`` with horizontal lines, but is many times faster:
+        that one lays out every cell twice, character by character, which takes
+        over half a minute for a register of 10 000 assets. ``aligns`` are "LEFT" or
+        "RIGHT"; ``total`` maps column numbers to the values of the total row.
+        """
+        pad_x = CELL_PADDING[1]
+        scale = self.epw / sum(col_widths)
+        widths = [width * scale for width in col_widths]
+        lefts = [self.l_margin + sum(widths[:i]) for i in range(len(widths))]
+        right = self.l_margin + self.epw
+        char_widths: dict[str, dict[str, float]] = {"": {}, "B": {}}
+
+        def width_of(char: str) -> float:
+            cache = char_widths[self.font_style]
+            if char not in cache:
+                cache[char] = self.get_string_width(char)
+            return cache[char]
+
+        def draw_row(cells: Sequence[list[str]], *, filled: bool = False, label: str = "") -> None:
+            """``label`` is for the total row: it may run across the empty cells next to it."""
+            height = _row_height(cells)
+            top = self.get_y()
+            if filled:
+                self.set_fill_color(*HEAD_BG)
+                self.rect(self.l_margin, top, self.epw, height, style="F")
+            # The total row redraws the line above it, which its background half covers.
+            line_y = top if label else top + height
+            self.line(self.l_margin, line_y, right, line_y)
+
+            def first_baseline(line_count: int) -> float:
+                """Centred vertically, with the baseline where FPDF.cell() puts it."""
+                return top + (height - (line_count - 1) * ROW_LINE_HEIGHT) / 2 + 0.3 * self.font_size
+
+            if label:
+                self.text(self.l_margin + pad_x, first_baseline(1), label)
+            for column, lines in enumerate(cells):
+                if column in muted_columns and not filled:
+                    self.set_text_color(*MUTED)
+                y = first_baseline(len(lines))
+                for text in lines:
+                    if aligns[column] == "RIGHT":
+                        x = lefts[column] + widths[column] - pad_x - sum(map(width_of, text))
+                    else:
+                        x = lefts[column] + pad_x
+                    self.text(x, y, text)
+                    y += ROW_LINE_HEIGHT
+                if column in muted_columns and not filled:
+                    self.set_text_color(*INK)
+            self.set_y(top + height)
+
+        def wrap_row(texts: Sequence[str]) -> list[list[str]]:
+            return [
+                self._wrap(text, widths[column] - 2 * pad_x, width_of) if text else []
+                for column, text in enumerate(texts)
+            ]
+
+        self.table_text_style()
+        self.set_font(style="B")
+        head = wrap_row(headings)
+
+        def draw_head() -> None:
+            self.set_font(style="B")
+            self.set_text_color(*MUTED)
+            draw_row(head, filled=True)
+            self.set_font(style="")
+            self.set_text_color(*INK)
+
+        def break_page_for(height: float) -> None:
+            if self.will_page_break(height):
+                self.add_page(same=True)
+                draw_head()
+
+        self.set_font(style="")
+        started = False
+        for texts in rows:
+            cells = wrap_row(texts)
+            if started:
+                break_page_for(_row_height(cells))
+            else:
+                # Never leave the headings alone at the bottom of a page.
+                if self.will_page_break(_row_height(head) + _row_height(cells)):
+                    self.add_page(same=True)
+                draw_head()
+                started = True
+            draw_row(cells)
+        if not started:
+            draw_head()
+
+        self.set_font(style="B")
+        cells = wrap_row([total.get(column, "") for column in range(len(widths))])
+        break_page_for(_row_height(cells))
+        self.set_font(style="B")
+        draw_row(cells, filled=True, label="Total")
+        self.set_font(style="")
+
+    def _wrap(self, text: str, max_width: float, width_of: Callable[[str], float]) -> list[str]:
+        """Split text into lines the way ``FPDF.multi_cell()`` does."""
+        text = self.normalize_text(text)
+        if _SPECIAL_BREAKS.search(text):
+            margins = 2 * self.c_margin
+            return self.multi_cell(max_width + margins, text=text, align="L", dry_run=True, output="LINES")
+        lines = []
+        start = 0
+        while start < len(text):
+            width = 0.0
+            end = start
+            while end < len(text):
+                width += width_of(text[end])
+                if width > max_width + 1e-6 and end > start:
+                    break
+                end += 1
+            if end == len(text):
+                lines.append(text[start:])
+                break
+            # Break at the last space that fits, or inside a word that is too long.
+            space = text.rfind(" ", start, end + 1)
+            if space >= 0:
+                end = space
+            lines.append(text[start:end])
+            start = end + 1 if space >= 0 else end
+        return lines
+
+
+def _row_height(cells: Sequence[list[str]]) -> float:
+    return max(1, *map(len, cells)) * ROW_LINE_HEIGHT + 2 * CELL_PADDING[0]

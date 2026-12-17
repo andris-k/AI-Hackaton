@@ -1,6 +1,9 @@
 from datetime import date
 
+import pytest
+
 from app.services import fixed_assets_report_service as svc
+from app.services.pdf_report_base import ReportPDF
 
 
 def _asset(name: str, category: str, quantity: int, value: float) -> dict:
@@ -38,3 +41,41 @@ def test_category_summary_aggregates() -> None:
 def test_build_report_returns_pdf_bytes() -> None:
     assert svc.build_fixed_assets_report([_asset("A", "IT", 1, 1.0)]).startswith(b"%PDF")
     assert svc.build_fixed_assets_report([]).startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("text", [
+    "Desk",
+    "Height-adjustable desk walnut #9931",
+    "Double  spaces   and a trailing space ",
+    "Averyveryverylongwordthatdoesnotfitinonecolumn end",
+    "Short Averyveryverylongwordthatdoesnotfitinonecolumn",
+    "Jānis Bērziņš Škoda Kärcher",
+    "Tab\tand no\u00a0break and soft\u00adhyphenated words",
+    "Two\nlines",
+])
+def test_table_wraps_text_like_fpdf(text: str) -> None:
+    pdf = ReportPDF("Test", "now")
+    pdf.add_page()
+    pdf.table_text_style()
+    for width in (8.0, 20.0, 37.0):
+        expected = pdf.multi_cell(width + 2 * pdf.c_margin, text=text, align="L", dry_run=True, output="LINES")
+        assert pdf._wrap(text, width, pdf.get_string_width) == expected
+
+
+def test_long_report_repeats_headings_on_every_page(monkeypatch) -> None:
+    drawn: list[tuple[int, str]] = []
+    original = ReportPDF.text
+
+    def text(self, x, y, text=""):
+        drawn.append((self.page_no(), text))
+        original(self, x, y, text)
+
+    monkeypatch.setattr(ReportPDF, "text", text)
+    svc.build_fixed_assets_report([_asset(f"Asset{i}", "IT", 1, 1.0) for i in range(1000)])
+
+    pages = {page for page, _ in drawn}
+    assert len(pages) > 3
+    assert [page for page, value in drawn if value == "Responsible"] == sorted(pages)
+    assert sum(value.startswith("Asset") and value != "Asset" for _, value in drawn) == 1000
+    assert "1000" in [value for _, value in drawn[:-3]]  # the last row number is not wrapped
+    assert drawn[-3:] == [(max(pages), "Total"), (max(pages), "1000"), (max(pages), "1 000.00")]

@@ -116,31 +116,23 @@ def build_fixed_assets_report(assets: Sequence[Mapping[str, Any]], filters_text:
 
     # --- Asset register ----------------------------------------------------------
     pdf.section("Asset register")
-    pdf.table_text_style()
-    with pdf.table(
-        col_widths=(8, 40, 30, 30, 20, 12, 20, 20),
-        text_align=("RIGHT", "LEFT", "LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT"),
-        repeat_headings=1,
-        **table_opts,
-    ) as table:
-        head = table.row()
-        for text in ("#", "Asset", "Category", "Responsible", "Registered", "Qty", "Unit value", "Total value"):
-            head.cell(text)
-        for index, r in enumerate(rows, start=1):
-            row = table.row()
-            row.cell(str(index), style=FontFace(color=MUTED))
-            row.cell(r["name"])
-            row.cell(r["category"])
-            row.cell(r["responsible"])
-            row.cell(r["registered"])
-            row.cell(str(r["quantity"]))
-            row.cell(fmt_money(r["unit"]))
-            row.cell(fmt_money(r["total"]))
-        total = table.row()
-        total.cell("Total", colspan=5, style=total_style, align="LEFT")
-        total.cell(str(sum_qty), style=total_style)
-        total.cell("", style=total_style)
-        total.cell(fmt_money(sum_value), style=total_style)
+    # Row numbers of four digits or more need a wider column to stay on one line.
+    digits = len(str(len(rows)))
+    extra = 2 * (digits - 3) + 0.5 if digits > 3 else 0
+    pdf.text_table(
+        col_widths=(8 + extra, 40 - extra, 30, 30, 20, 12, 20, 20),
+        aligns=("RIGHT", "LEFT", "LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT"),
+        headings=("#", "Asset", "Category", "Responsible", "Registered", "Qty", "Unit value", "Total value"),
+        rows=(
+            (
+                str(index), r["name"], r["category"], r["responsible"], r["registered"],
+                str(r["quantity"]), fmt_money(r["unit"]), fmt_money(r["total"]),
+            )
+            for index, r in enumerate(rows, start=1)
+        ),
+        total={5: str(sum_qty), 7: fmt_money(sum_value)},
+        muted_columns=(0,),
+    )
 
     pdf.ln(2)
     pdf.note(

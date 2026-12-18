@@ -325,6 +325,23 @@ docker pull ghcr.io/andris-k/ai-hackaton:latest
 docker rm -f asset-registry   # then the same docker run as above
 ```
 
+### Docker Compose
+
+`deploy/` has a ready setup: the app with [Caddy](https://caddyserver.com) in front, which gets and renews the HTTPS certificate by itself. The domain must point at the server, and ports 80 and 443 must be open.
+
+```bash
+cd deploy
+cp .env.example .env    # set DOMAIN, ADMIN_EMAIL and ADMIN_PASSWORD
+docker compose up -d
+```
+
+`APP_BASE_URL` is set from `DOMAIN`. Other settings from the table above go in `.env`. The data is in the `asset-registry-data` volume, the same as with `docker run` above, so an installation started that way keeps its data.
+
+* Update: `docker compose pull && docker compose up -d`
+* Pin or roll back: set `IMAGE_TAG=sha-<commit>` in `.env`, then `docker compose up -d`
+* Logs: `docker compose logs -f app`
+* Backup: `docker compose stop app`, then `docker run --rm -v asset-registry-data:/data -v "$PWD":/backup alpine tar czf /backup/asset-registry-$(date +%F).tgz -C /data .`, then `docker compose start app`
+
 `/healthz` answers `{"status": "ok"}` while the database responds (503 otherwise); the image's health check uses it, and so can a host or load balancer. It needs no login and shows no data.
 
 ## CI/CD

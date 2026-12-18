@@ -1,0 +1,47 @@
+# Asset Registry with Caddy in front for HTTPS.
+#
+#   cp .env.example .env    # then fill it in
+#   docker compose up -d
+#
+# Update to the newest version:  docker compose pull && docker compose up -d
+# See "Docker Compose" in README.md.
+name: asset-registry
+
+services:
+  app:
+    image: ghcr.io/andris-k/ai-hackaton:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_BASE_URL: https://${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - data:/data
+    # Reached only through Caddy; no port is published on the host.
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  # Databases and uploaded images. Same name as in the plain `docker run`
+  # instructions, so an installation started that way keeps its data.
+  data:
+    name: asset-registry-data
+  # Caddy's HTTPS certificates.
+  caddy-data:
+  caddy-config:

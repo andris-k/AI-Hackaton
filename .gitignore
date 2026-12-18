@@ -9,3 +9,6 @@ app.db*
 tenants.db*
 tenants/
 app/uploads/
+
+# Deployment settings with passwords.
+deploy/.env

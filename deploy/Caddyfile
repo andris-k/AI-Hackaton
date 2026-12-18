@@ -1,0 +1,7 @@
+# HTTPS for the Asset Registry. Caddy gets and renews the certificate for
+# DOMAIN (from .env) by itself; the domain must point at this server and
+# ports 80 and 443 must be open.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8000
+}

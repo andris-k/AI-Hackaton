@@ -19,7 +19,7 @@ def _admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLResponse 
     return require_admin(
         session_token,
         login_message="Please log in to manage your organization.",
-        page_title="AI Hackaton Organization",
+        page_title="Organization",
         denied_message="Only administrators can change the organization's settings.",
     )
 

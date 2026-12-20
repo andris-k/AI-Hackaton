@@ -20,7 +20,7 @@ _LOGIN_MESSAGE = "Please log in to manage locations."
 
 def _not_found(current_email: str) -> HTMLResponse:
     return render_page(
-        "AI Hackaton Edit Location",
+        "Edit Location",
         "Location Not Found",
         "The requested location does not exist.",
         '<div class="links"><a href="/locations">Back to locations</a></div>',

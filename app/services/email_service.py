@@ -20,8 +20,8 @@ def send_password_reset_email(recipient: str, reset_path: str) -> bool:
     return _send(
         settings,
         [recipient],
-        "Reset your Asset Registry password",
-        "Someone asked to reset the password for this email address in Asset Registry.\n\n"
+        f"Reset your {config.APP_NAME} password",
+        f"Someone asked to reset the password for this email address in {config.APP_NAME}.\n\n"
         f"To choose a new password, open this link within 1 hour:\n{link}\n\n"
         "If you didn't ask for this, you can ignore this email. Your password won't change.\n",
     )
@@ -36,8 +36,8 @@ def send_tenant_invitation(recipient: str, tenant_name: str, link_path: str, day
     return _send(
         settings,
         [recipient],
-        "Your organization in Asset Registry",
-        f"{tenant_name} now has its own asset register in Asset Registry, and you are its administrator.\n\n"
+        f"Your organization in {config.APP_NAME}",
+        f"{tenant_name} now has its own asset register in {config.APP_NAME}, and you are its administrator.\n\n"
         f"To choose your password and log in, open this link within {days} days:\n"
         f"{config.app_base_url()}{link_path}\n",
     )
@@ -52,8 +52,8 @@ def send_new_account_notice(admin_emails: list[str], new_email: str) -> bool:
     return _send(
         settings,
         admin_emails,
-        "New Asset Registry account waiting for approval",
-        f"{new_email} has registered in Asset Registry and is waiting for approval.\n\n"
+        f"New {config.APP_NAME} account waiting for approval",
+        f"{new_email} has registered in {config.APP_NAME} and is waiting for approval.\n\n"
         f"Approve or reject the account on the Users page:\n{config.app_base_url()}/users\n",
     )
 

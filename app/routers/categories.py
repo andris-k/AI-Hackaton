@@ -76,7 +76,7 @@ def edit_fixed_asset_category_page(
     category = assets_repo.get_category_by_id(category_id)
     if category is None:
         return render_page(
-            "AI Hackaton Edit Fixed Asset Category",
+            "Edit Fixed Asset Category",
             "Category Not Found",
             "The requested category does not exist.",
             '<div class="links"><a href="/fixed-asset-categories">Back to categories</a></div>',
@@ -102,7 +102,7 @@ def edit_fixed_asset_category_route(
     category = assets_repo.get_category_by_id(category_id)
     if category is None:
         return render_page(
-            "AI Hackaton Edit Fixed Asset Category",
+            "Edit Fixed Asset Category",
             "Category Not Found",
             "The requested category does not exist.",
             '<div class="links"><a href="/fixed-asset-categories">Back to categories</a></div>',
@@ -133,7 +133,7 @@ def edit_fixed_asset_category_route(
 
     if updated is None:
         return render_page(
-            "AI Hackaton Edit Fixed Asset Category",
+            "Edit Fixed Asset Category",
             "Category Not Found",
             "The requested category does not exist.",
             '<div class="links"><a href="/fixed-asset-categories">Back to categories</a></div>',

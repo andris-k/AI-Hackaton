@@ -61,7 +61,7 @@ def _admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLResponse 
     return require_admin(
         session_token,
         login_message="Please log in to import fixed assets.",
-        page_title="AI Hackaton Import Fixed Assets",
+        page_title="Import Fixed Assets",
         denied_message="Only administrators can import fixed assets. Ask one of them to import your file.",
     )
 

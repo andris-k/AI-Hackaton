@@ -9,6 +9,8 @@ from pathlib import Path
 
 from fpdf import FPDF
 
+from app import config
+
 _FONT_DIR = Path(__file__).resolve().parent.parent / "fonts"
 _LOGO = Path(__file__).resolve().parent.parent / "static" / "favicon.svg"
 FONT = "PlexSans"
@@ -52,14 +54,14 @@ class ReportPDF(FPDF):
         self.set_margins(15, 15, 15)
         self.set_auto_page_break(auto=True, margin=18)
         self.set_title(title)
-        self.set_creator("Asset Registry")
+        self.set_creator(config.APP_NAME)
 
     def header(self) -> None:
         self.image(str(_LOGO), x=15, y=10.8, w=6.4, h=6.4)
         self.set_xy(23, 10.6)
         self.set_font(FONT, "B", 10)
         self.set_text_color(*INK)
-        self.cell(80, 7, "Asset Registry")
+        self.cell(80, 7, config.APP_NAME)
         self.set_font(FONT, "", 8)
         self.set_text_color(*MUTED)
         self.set_xy(105, 10.6)

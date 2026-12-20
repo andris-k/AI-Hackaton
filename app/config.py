@@ -13,6 +13,9 @@ from pathlib import Path
 
 _APP_DIR = Path(__file__).resolve().parent
 
+# Shown in the sidebar, browser tabs, emails and PDF reports.
+APP_NAME = "Fixed assets inventory solution"
+
 DEV_ADMIN_EMAIL = "admin@example.com"
 DEV_ADMIN_PASSWORD = "password123"
 MIN_ADMIN_PASSWORD_LENGTH = 12

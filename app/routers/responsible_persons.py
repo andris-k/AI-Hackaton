@@ -20,7 +20,7 @@ _LOGIN_MESSAGE = "Please log in to manage responsible persons."
 
 def _not_found(current_email: str) -> HTMLResponse:
     return render_page(
-        "AI Hackaton Edit Responsible Person",
+        "Edit Responsible Person",
         "Responsible Person Not Found",
         "The requested responsible person does not exist.",
         '<div class="links"><a href="/responsible-persons">Back to responsible persons</a></div>',

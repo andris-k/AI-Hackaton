@@ -1,4 +1,4 @@
-# AI Hackaton
+# Fixed assets inventory solution
 
 [![CI](https://github.com/andris-k/AI-Hackaton/actions/workflows/ci.yml/badge.svg)](https://github.com/andris-k/AI-Hackaton/actions/workflows/ci.yml)
 
@@ -285,7 +285,7 @@ All settings are environment variables. None are needed for local development.
 | `SMTP_HOST` | Mail server for password reset emails | — (reset off in production) |
 | `SMTP_PORT` | Mail server port | `587` |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Mail server login, if required | — |
-| `SMTP_FROM` | Sender, e.g. `Asset Registry <noreply@example.com>` | — |
+| `SMTP_FROM` | Sender, e.g. `Fixed assets inventory solution <noreply@example.com>` | — |
 | `SMTP_STARTTLS` | Use STARTTLS | `true` |
 | `SESSION_COOKIE_SECURE` | Override the cookie `Secure` flag | `true` in production |
 | `AUDIT_RETENTION_DAYS` | Delete stored audit events older than this many days, at startup; `0` keeps everything | `0` |

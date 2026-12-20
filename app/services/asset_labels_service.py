@@ -15,6 +15,7 @@ from typing import Any
 import segno
 from fpdf import FPDF
 
+from app import config
 from app.services.pdf_report_base import FONT, INK, LINE, MUTED, register_fonts
 
 COLUMNS = 3
@@ -121,7 +122,7 @@ def build_labels_pdf(assets: Sequence[Mapping[str, Any]], base_url: str) -> byte
     register_fonts(pdf)
     pdf.set_auto_page_break(auto=False)
     pdf.set_title("Asset labels")
-    pdf.set_creator("Asset Registry")
+    pdf.set_creator(config.APP_NAME)
 
     if not assets:
         pdf.add_page()

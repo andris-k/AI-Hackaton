@@ -33,7 +33,7 @@ _IS_PRODUCTION = config.is_production()
 
 # The interactive API docs (/docs, /redoc, /openapi.json) are for development only.
 app = FastAPI(
-    title="AI Hackaton",
+    title=config.APP_NAME,
     docs_url=None if _IS_PRODUCTION else "/docs",
     redoc_url=None if _IS_PRODUCTION else "/redoc",
     openapi_url=None if _IS_PRODUCTION else "/openapi.json",

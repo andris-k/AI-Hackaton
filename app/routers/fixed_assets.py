@@ -80,7 +80,7 @@ def _missing_reference(error: ValueError) -> str:
 
 def _render_deleted_asset_not_editable(current_email: str, fixed_asset_id: str) -> HTMLResponse:
     return render_page(
-        "AI Hackaton Edit Fixed Asset",
+        "Edit Fixed Asset",
         "Fixed Asset Deleted",
         "Deleted fixed assets are kept for inventory session history and cannot be edited.",
         f'<div class="links"><a href="/fixed-assets/id/{fixed_asset_id}">View fixed asset</a>'
@@ -293,7 +293,7 @@ def fixed_asset_details_page(
     fixed_asset = assets_repo.get_asset_by_id(fixed_asset_id)
     if fixed_asset is None:
         return render_page(
-            "AI Hackaton Fixed Asset Details",
+            "Fixed Asset Details",
             "Fixed Asset Not Found",
             "The requested fixed asset does not exist.",
             '<div class="links"><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -363,7 +363,7 @@ def edit_fixed_asset_page(
     fixed_asset = assets_repo.get_asset_by_id(fixed_asset_id)
     if fixed_asset is None:
         return render_page(
-            "AI Hackaton Edit Fixed Asset",
+            "Edit Fixed Asset",
             "Fixed Asset Not Found",
             "The requested fixed asset does not exist.",
             '<div class="links"><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -377,7 +377,7 @@ def edit_fixed_asset_page(
 
     if not assets_repo.list_categories():
         return render_page(
-            "AI Hackaton Edit Fixed Asset",
+            "Edit Fixed Asset",
             "No Categories Available",
             "Create at least one category before editing fixed assets.",
             '<div class="links"><a href="/fixed-asset-categories">Manage categories</a><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -436,7 +436,7 @@ def edit_fixed_asset_route(
     fixed_asset = assets_repo.get_asset_by_id(fixed_asset_id)
     if fixed_asset is None:
         return render_page(
-            "AI Hackaton Edit Fixed Asset",
+            "Edit Fixed Asset",
             "Fixed Asset Not Found",
             "The requested fixed asset does not exist.",
             '<div class="links"><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -450,7 +450,7 @@ def edit_fixed_asset_route(
 
     if not assets_repo.list_categories():
         return render_page(
-            "AI Hackaton Edit Fixed Asset",
+            "Edit Fixed Asset",
             "No Categories Available",
             "Create at least one category before editing fixed assets.",
             '<div class="links"><a href="/fixed-asset-categories">Manage categories</a><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -537,7 +537,7 @@ def edit_fixed_asset_route(
         if new_image_path:
             _delete_uploaded_image(new_image_path)
         return render_page(
-            "AI Hackaton Edit Fixed Asset",
+            "Edit Fixed Asset",
             "Fixed Asset Not Found",
             "The requested fixed asset does not exist.",
             '<div class="links"><a href="/fixed-assets">Back to fixed assets</a></div>',
@@ -600,7 +600,7 @@ def add_fixed_asset_page(
     categories = assets_repo.list_categories()
     if not categories:
         return render_page(
-            "AI Hackaton Add Fixed Asset",
+            "Add Fixed Asset",
             "No Categories Available",
             "Create at least one category before adding fixed assets.",
             '<div class="links"><a href="/fixed-asset-categories">Manage categories</a><a href="/fixed-assets">Back to fixed assets</a></div>',

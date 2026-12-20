@@ -208,3 +208,31 @@ def test_migrates_legacy_unique_category_table(tmp_path, monkeypatch):
     db.delete_fixed_asset("a1")
     db.delete_fixed_asset_category("c1")
     assert db.create_fixed_asset_category("IT")["id"] != "c1"
+
+
+def test_deleted_category_stays_deleted_after_a_restart():
+    category = db.create_fixed_asset_category("Old printers")
+    asset = _asset(category["id"])
+    db.delete_fixed_asset(asset["id"])
+    assert db.delete_fixed_asset_category(category["id"]) is True
+
+    db.initialize_database()
+
+    assert db.list_fixed_asset_categories() == []
+    assert db.get_fixed_asset_by_id(asset["id"])["category"] == "Old printers"
+
+
+def test_startup_gives_assets_with_only_a_category_name_a_category(tmp_path):
+    """Assets from before categories were a table had only the name."""
+    category = db.create_fixed_asset_category("IT")
+    asset = _asset(category["id"])
+    connection = sqlite3.connect(tmp_path / "test.db")  # without foreign key checks, like the old schema
+    connection.execute("UPDATE fixed_assets SET category_id = '', category = 'Tools' WHERE id = ?", (asset["id"],))
+    connection.commit()
+    connection.close()
+
+    db.initialize_database()
+
+    linked = db.get_fixed_asset_by_id(asset["id"])
+    assert linked["category"] == "Tools"
+    assert db.get_fixed_asset_category_by_id(linked["category_id"])["name"] == "Tools"

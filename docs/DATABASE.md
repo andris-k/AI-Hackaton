@@ -415,7 +415,7 @@ There is no migration tool. On startup, `auth_service.initialize_defaults()` cre
    * fills empty `created_at`, `updated_at` and `last_edited_at` on inventory sessions;
    * rebuilds `fixed_asset_categories` without its old `UNIQUE(name)` constraint, which SQLite cannot drop in place (`_migrate_fixed_asset_categories_for_soft_delete`);
    * links assets and inventory sessions that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
-   * creates a category for each free-text `fixed_assets.category` value and sets `category_id` where it is missing.
+   * for assets that have no `category_id`, creates a category for each free-text `fixed_assets.category` value and links them. Other assets are left alone, so a deleted category is not created again from the name on a deleted asset.
 2. `initialize_audit_storage()`. Creates `audit_events` and its indexes; `initialize_api_key_storage()` creates `api_keys`.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).
 4. `ensure_configured_admins()`. Makes the accounts in `ADMIN_EMAIL` / `ADMIN_EMAILS` active administrators.

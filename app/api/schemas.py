@@ -196,6 +196,7 @@ class ResultSummary(BaseModel):
     extra: int
     not_found: int
     not_counted: int
+    unknown_codes: int = Field(description="Codes scanned that matched no asset (see unknown_codes).")
 
 
 # --- Counting --------------------------------------------------------------------
@@ -232,7 +233,8 @@ class CountIn(BaseModel):
 
     code: str = Field(
         min_length=1, max_length=200,
-        description="The asset: its id, what its label's QR code contains, or the first 8 characters of its id.",
+        description="The asset: its id, what its label's QR code contains, or the first 8 characters of its id. "
+        "A location label's QR code instead makes that location the active one.",
     )
     delta: int | None = Field(default=None, ge=-1000, le=1000)
     quantity: int | None = Field(default=None, ge=0, le=1_000_000)
@@ -240,14 +242,16 @@ class CountIn(BaseModel):
 
 
 class CountResult(BaseModel):
-    result: Literal["counted", "added"] = Field(
-        description="added: the asset was not in the session yet and was added with this count."
+    result: Literal["counted", "added", "location_changed"] = Field(
+        description="added: the asset was not in the session yet and was added with this count. "
+        "location_changed: the code was a location label; that location is now active and nothing was counted."
     )
     found_elsewhere: bool = Field(
         description="Counted at the active location, but registered at another one."
     )
     message: str
-    asset: SessionAsset
+    asset: SessionAsset | None = Field(description="The counted asset; null for location_changed.")
+    location: Ref | None = Field(default=None, description="The location now active, for location_changed.")
 
 
 class ActiveLocationIn(BaseModel):
@@ -262,7 +266,33 @@ class ReasonIn(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class UnknownCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=200, description="The code as scanned or typed.")
+    note: str = Field(default="", max_length=1000, description="What the counter saw, e.g. \"Grey desk, no label\".")
+
+
+class UnknownCode(BaseModel):
+    """A code scanned during the session that matches no asset, kept for an
+    admin to follow up. It doesn't change the counts or the register."""
+
+    id: int
+    code: str
+    location: Ref | None = Field(description="The active location when it was noted.")
+    times: int = Field(description="How often it was noted at this location.")
+    note: str
+    noted_by: str
+    created_at: str
+    updated_at: str
+
+
+class UnknownCodeList(BaseModel):
+    items: list[UnknownCode] = Field(description="Most recently noted first.")
+
+
 class InventoryResults(BaseModel):
     session: InventorySession
     summary: ResultSummary
     items: list[ResultRow] = Field(description="Largest differences by value first.")
+    unknown_codes: list[UnknownCode] = Field(description="Most recently noted first.")

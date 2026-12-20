@@ -8,6 +8,7 @@ from app.db import (
     KEEP_PERSON,
     adjust_inventory_count,
     create_inventory_session,
+    delete_unknown_code as _delete_unknown_code,
     delete_inventory_session,
     get_inventory_session_by_id,
     list_fixed_assets_for_inventory_session,
@@ -19,6 +20,8 @@ from app.db import (
     list_session_counts,
     list_session_counts_at_location,
     list_session_location_history,
+    list_unknown_codes as _list_unknown_codes,
+    note_unknown_code as _note_unknown_code,
     remove_asset_from_session,
     restore_asset_to_session,
     search_assets_for_session,
@@ -157,3 +160,15 @@ def restore_asset(session_id: str, fixed_asset_id: str, counts: list[list[object
 
 def search_assets(session_id: str, query: str, limit: int = 8) -> list[sqlite3.Row]:
     return search_assets_for_session(session_id, query, limit)
+
+
+def note_unknown_code(session_id: str, code: str, note: str = "", noted_by: str = "") -> dict[str, object]:
+    return _note_unknown_code(session_id, code, note, noted_by)
+
+
+def unknown_codes(session_id: str) -> list[sqlite3.Row]:
+    return _list_unknown_codes(session_id)
+
+
+def delete_unknown_code(session_id: str, code_id: int) -> str:
+    return _delete_unknown_code(session_id, code_id)

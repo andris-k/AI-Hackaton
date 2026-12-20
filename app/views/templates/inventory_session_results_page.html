@@ -123,6 +123,39 @@
     </section>
     {% endif %}
 
+    {% if unknown_codes %}
+    <section class="section-card">
+        <h3>Unknown codes <span class="filter-count">{{ unknown_codes | length }}</span></h3>
+        <p class="workspace-side-note">Codes scanned during the count that match no asset: assets missing from the register, or misprinted labels. They didn't change the counts.</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Location</th>
+                        <th class="numeric-cell">Times</th>
+                        <th>Note</th>
+                        <th>Noted by</th>
+                        <th>Last noted</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in unknown_codes %}
+                    <tr>
+                        <td class="mono">{{ c.code }}</td>
+                        <td>{{ c.location or "No location" }}</td>
+                        <td class="numeric-cell">{{ c.times }}</td>
+                        <td>{{ c.note }}</td>
+                        <td>{{ c.noted_by }}</td>
+                        <td>{{ c.when }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
     {% if per_location %}
     <section class="section-card">
         <h3>Results per location</h3>

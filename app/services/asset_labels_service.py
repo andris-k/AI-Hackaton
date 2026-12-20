@@ -1,7 +1,9 @@
-"""Printable QR labels for fixed assets.
+"""Printable QR labels for fixed assets and locations.
 
-Each label has a QR code with the asset's page URL, so scanning it with a phone
-camera opens the asset, plus its name, category, location and short id. The
+Each asset label has a QR code with the asset's page URL, so scanning it with a
+phone camera opens the asset, plus its name, category, location and short id.
+A location label, put up at the door of a room, has the location's URL: scanned
+while counting, it makes that location the active one. The
 layout matches A4 sheets of 3 × 7 labels of 63.5 × 38.1 mm (such as Avery
 L7160), and also works on plain paper cut by hand.
 """
@@ -36,13 +38,17 @@ def asset_url(base_url: str, asset_id: str) -> str:
     return f"{base_url.rstrip('/')}/fixed-assets/id/{asset_id}"
 
 
+def location_url(base_url: str, location_id: str) -> str:
+    return f"{base_url.rstrip('/')}/locations/id/{location_id}"
+
+
 def short_id(asset_id: str) -> str:
     """The first characters of the id, printed on the label for typing in by hand."""
     return asset_id[:SHORT_ID_LENGTH]
 
 
-def labels_filename(today: date | None = None) -> str:
-    return f"asset-labels-{(today or date.today()).isoformat()}.pdf"
+def labels_filename(today: date | None = None, kind: str = "asset") -> str:
+    return f"{kind}-labels-{(today or date.today()).isoformat()}.pdf"
 
 
 def qr_svg(data: str) -> str:
@@ -117,22 +123,51 @@ def _draw_label(pdf: FPDF, asset: Mapping[str, Any], base_url: str, x: float, y:
     pdf.cell(text_w, 4.5, short_id(asset_id))
 
 
-def build_labels_pdf(assets: Sequence[Mapping[str, Any]], base_url: str) -> bytes:
+def _draw_location_label(pdf: FPDF, location: Mapping[str, Any], base_url: str, x: float, y: float) -> None:
+    location_id = str(location["id"])
+    _draw_qr(pdf, location_url(base_url, location_id), x + PADDING, y + (LABEL_H - QR_SIZE) / 2, QR_SIZE)
+
+    text_x = x + PADDING + QR_SIZE + 1.5
+    text_w = x + LABEL_W - PADDING - text_x
+    pdf.set_font(FONT, "B", 7)
+    pdf.set_text_color(*MUTED)
+    pdf.set_xy(text_x, y + PADDING + 1)
+    pdf.cell(text_w, 3.4, "LOCATION", new_x="LEFT", new_y="NEXT")
+    pdf.set_font(FONT, "B", 11)
+    pdf.set_text_color(*INK)
+    pdf.set_y(pdf.get_y() + 0.8)
+    # Up to three lines for the name.
+    lines = pdf.multi_cell(text_w, 4.8, str(location["name"]), dry_run=True, output="LINES")
+    if len(lines) > 3:
+        lines = [*lines[:2], _fit(pdf, " ".join(lines[2:]), text_w)]
+    for line in lines:
+        pdf.set_x(text_x)
+        pdf.cell(text_w, 4.8, line, new_x="LEFT", new_y="NEXT")
+
+    pdf.set_font(FONT, "", 6.5)
+    pdf.set_text_color(*MUTED)
+    pdf.set_xy(text_x, y + LABEL_H - PADDING - 4)
+    pdf.cell(text_w, 4, _fit(pdf, "Scan to count here", text_w))
+
+
+def _build_pdf(
+    items: Sequence[Mapping[str, Any]], base_url: str, draw: Any, title: str, empty_text: str
+) -> bytes:
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     register_fonts(pdf)
     pdf.set_auto_page_break(auto=False)
-    pdf.set_title("Asset labels")
+    pdf.set_title(title)
     pdf.set_creator(config.APP_NAME)
 
-    if not assets:
+    if not items:
         pdf.add_page()
         pdf.set_font(FONT, "", 11)
         pdf.set_text_color(*MUTED)
         pdf.set_xy(15, 20)
-        pdf.cell(0, 8, "No fixed assets match the current filters.")
+        pdf.cell(0, 8, empty_text)
         return bytes(pdf.output())
 
-    for index, asset in enumerate(assets):
+    for index, item in enumerate(items):
         slot = index % LABELS_PER_PAGE
         if slot == 0:
             pdf.add_page()
@@ -143,5 +178,13 @@ def build_labels_pdf(assets: Sequence[Mapping[str, Any]], base_url: str) -> byte
         pdf.set_draw_color(*LINE)
         pdf.set_line_width(0.1)
         pdf.rect(x, y, LABEL_W, LABEL_H)
-        _draw_label(pdf, asset, base_url, x, y)
+        draw(pdf, item, base_url, x, y)
     return bytes(pdf.output())
+
+
+def build_labels_pdf(assets: Sequence[Mapping[str, Any]], base_url: str) -> bytes:
+    return _build_pdf(assets, base_url, _draw_label, "Asset labels", "No fixed assets match the current filters.")
+
+
+def build_location_labels_pdf(locations: Sequence[Mapping[str, Any]], base_url: str) -> bytes:
+    return _build_pdf(locations, base_url, _draw_location_label, "Location labels", "No locations yet.")

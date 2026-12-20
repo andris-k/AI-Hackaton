@@ -155,6 +155,7 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/inventory-sessions/id/{session_id}/active-location` (POST) - change the location where counts are recorded; each change is kept in the session's location history
 * `/locations` - location management page
 * `/locations/{location_id}/edit` - location edit page
+* `/locations/labels.pdf`, `/locations/id/{location_id}/label.pdf` - QR labels for locations, to put up at their doors. Scanned on the counting page (or with `/counts` in the API), a location label makes that location the active one; opened with a phone camera, it shows the assets registered there (`/locations/id/{location_id}`)
 * `/responsible-persons` - responsible persons management page: add, delete, and how many assets and inventory sessions each has
 * `/responsible-persons/{person_id}/edit` - rename a responsible person, on all their assets and sessions too
 * `/logout` - clear the active session
@@ -190,10 +191,12 @@ curl -H "Authorization: Bearer fais_..." https://assets.example.com/api/v1/fixed
 |---|---|---|
 | `/fixed-assets` | list with the same filters as the page, paged (`page`, `page_size` up to 500); one asset | create, update the fields sent (`PATCH`), delete; `/bulk`: create or update up to 1000 at once |
 | `/categories`, `/locations`, `/responsible-persons` | list with usage counts; one item | create, rename (`PATCH`), delete when unused |
-| `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset; `/{id}/assets`, what to count, with counts at the active location | `/{id}/counts`: count an asset by its id, label or short id (add, set, or mark not found); `/{id}/active-location`; `/{id}/start`, `/complete`, `/cancel` |
+| `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset, and the unknown codes; `/{id}/assets`, what to count, with counts at the active location; `/{id}/unknown-codes` | `/{id}/counts`: count an asset by its id, label or short id (add, set, or mark not found), or switch location by scanning a location label; `/{id}/active-location`; `/{id}/unknown-codes`: note a code that matches no asset, or remove one; `/{id}/start`, `/complete`, `/cancel` |
 | `/me` | the key's name, access and organization | — |
 
 Counting follows the counting page: counts are recorded at the session's active location, an asset that isn't in the session yet is added when it is counted, and the session must be Active. Completing a session never changes asset quantities in the register.
+
+**Phone apps.** When an administrator creates a key, the page also shows a QR code holding `{"api_url": ..., "key": ...}`, so a scanner app can connect without typing the key. Codes that match no asset (`/counts` answers `asset_not_found`) can be noted with `/unknown-codes` for an administrator to follow up; they appear on the results page and in `/results`, and don't change the counts or the register.
 
 The API follows the pages' rules: the same validation, names unique ignoring case, deleted assets kept for the sessions they were in, and lists that are still in use can't be deleted. Changes made with a key appear in the audit log under the key's name, e.g. `API key "Accounting system"`. Errors are JSON, `{"error": {"code": ..., "message": ..., "details": [...]}}`, with `401` for a missing or invalid key, `403` for a read-only key that tries to change data, `404`, `409` for a name that is taken or a record in use, and `422` for an invalid request.
 

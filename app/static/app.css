@@ -1564,6 +1564,10 @@ button.show-password:hover { background: var(--accent-soft); }
 .api-key-help code { display: inline; margin: 0; padding: 1px 5px; }
 .new-key { border-color: var(--success-line); background: var(--success-soft); }
 .new-key p { margin: 0 0 10px; }
+.new-key-qr { display: flex; align-items: center; gap: 16px; margin-top: 14px; flex-wrap: wrap; }
+.new-key-qr-code { width: 180px; flex: none; background: #fff; border-radius: var(--radius-sm); padding: 6px; }
+.new-key-qr-code svg { display: block; width: 100%; height: auto; }
+.new-key-qr p { flex: 1 1 240px; margin: 0; }
 .code-sample {
     margin: 8px 0 0;
     padding: 10px 12px;

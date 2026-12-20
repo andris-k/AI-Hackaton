@@ -54,6 +54,7 @@ erDiagram
     responsible_persons |o--o{ inventory_sessions : "responsible for"
     locations |o--o{ inventory_sessions : "active in"
     inventory_sessions ||--o{ inventory_session_locations : "location history"
+    inventory_sessions ||--o{ inventory_session_unknown_codes : "unknown codes"
     inventory_session_fixed_assets ||--o{ inventory_session_counts : "counted per location"
     locations |o--o{ inventory_session_counts : "counted at"
     inventory_sessions ||--o{ inventory_session_fixed_assets : "includes"
@@ -141,6 +142,17 @@ erDiagram
         TEXT location_id FK
         TEXT activated_at
         INTEGER activated_by_user_id FK
+    }
+    inventory_session_unknown_codes {
+        INTEGER id PK
+        TEXT inventory_session_id FK
+        TEXT code
+        TEXT location_id FK
+        INTEGER times
+        TEXT note
+        TEXT noted_by
+        TEXT created_at
+        TEXT updated_at
     }
     audit_events {
         INTEGER id PK
@@ -359,6 +371,21 @@ The history of a session's active location, oldest first.
 | `location_id` | TEXT | → `locations.id`. `NULL`: counting with no location from then on |
 | `activated_at` | TEXT | When it became active |
 | `activated_by_user_id` | INTEGER | → `users.id`, `ON DELETE SET NULL` |
+
+### `inventory_session_unknown_codes`
+
+Codes scanned during a session that match no asset (an asset missing from the register, or a misprinted label), noted through the API (`POST /inventory-sessions/{id}/unknown-codes`) for an administrator to follow up. They don't change the counts or the register. One row per code and location: noting the same code again at the same location adds 1 to `times`. Shown on the results page and in the API's results.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PK | Auto-increment |
+| `inventory_session_id` | TEXT | → `inventory_sessions.id`, `ON DELETE CASCADE` |
+| `code` | TEXT | As scanned or typed, up to 200 characters |
+| `location_id` | TEXT | → `locations.id`: the active location when noted. `NULL`: no location |
+| `times` | INTEGER | How often it was noted there, ≥ 1 |
+| `note` | TEXT | What the counter saw, e.g. "Grey desk, no label"; the latest one given |
+| `noted_by` | TEXT | Who noted it last: a user's email or `API key "<name>"` |
+| `created_at`, `updated_at` | TEXT | First and last time noted |
 
 ### `audit_events`
 

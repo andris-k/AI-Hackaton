@@ -1,5 +1,6 @@
 """What can be done to an inventory session, for the pages and the API alike:
-count assets, change the active location, start, complete and cancel.
+count assets, change the active location (also by scanning a location label),
+note unknown codes, start, complete and cancel.
 
 Each function checks the rules, saves and records the audit event, so both
 ways of doing it stay the same. ``actor_user_id`` is the signed-in user's id,
@@ -115,4 +116,79 @@ def change_active_location(
             session_id=session_id,
             changes={"location": [inv_session["location"], new_location["name"] if new_location else None]},
         )
+    return result
+
+
+def change_location_by_code(
+    inv_session: Mapping[str, Any], code: str, actor_user_id: int | None = None
+) -> dict[str, Any] | None:
+    """When ``code`` is a scanned location label, make that location active, as the
+    counter has just walked into it. None for any other code, which is then an asset's.
+
+    Returns ``{"result": ..., "location_id", "location"}`` with result
+    ``location_changed`` (also when it already was the active one),
+    ``not_active`` or ``location_not_found``.
+    """
+    location_id = svc.parse_location_code(code)
+    if location_id is None:
+        return None
+    location = locations_repo.get_by_id(location_id)
+    outcome: dict[str, Any] = {
+        "location_id": location_id, "location": location["name"] if location else None,
+    }
+    if str(inv_session["status"]) != "Active":
+        return {**outcome, "result": "not_active"}
+    if location is None:
+        return {**outcome, "result": "location_not_found"}
+    result = change_active_location(inv_session, location_id, actor_user_id)
+    if result in ("changed", "unchanged"):
+        return {**outcome, "result": "location_changed"}
+    return {**outcome, "result": "location_not_found" if result == "location_not_found" else "not_active"}
+
+
+def location_message(outcome: Mapping[str, Any]) -> tuple[str, str]:
+    """(message, kind) after scanning a location label."""
+    result = outcome.get("result")
+    if result == "location_changed":
+        return f"Now counting at {outcome['location']}.", "success"
+    if result == "location_not_found":
+        return "This location label is for a location that no longer exists.", "error"
+    return "Counting is only possible while the session is Active.", "error"
+
+
+MAX_CODE_LEN = 200
+MAX_NOTE_LEN = 1000
+
+
+def note_unknown_code(session_id: str, code: str, note: str = "", noted_by: str = "") -> dict[str, Any]:
+    """Keep a scanned code that matches no asset, so an admin can follow it up
+    after the count. Returns the repository's outcome, or ``invalid_code`` for an
+    empty or too long code, or ``known_code`` (with ``asset_id``) for a code that
+    does match an asset: count that instead."""
+    code = code.strip()
+    note = " ".join(note.split())[:MAX_NOTE_LEN]
+    if not code or len(code) > MAX_CODE_LEN:
+        return {"result": "invalid_code"}
+    asset_id, _ = resolve_asset_code(code)
+    if asset_id is not None and assets_repo.get_asset_by_id(asset_id) is not None:
+        return {"result": "known_code", "asset_id": asset_id}
+    if svc.parse_location_code(code):
+        return {"result": "known_code"}
+    outcome = repo.note_unknown_code(session_id, code, note, noted_by)
+    if outcome["result"] == "noted":
+        row = outcome["code"]
+        audit(
+            "inventory_session.unknown_code_noted",
+            session_id=session_id, code=code, location=row["location"], times=row["times"],
+            **({"note": note} if note else {}),
+        )
+    return outcome
+
+
+def remove_unknown_code(session_id: str, code_id: int) -> str:
+    """Take back a noted code: ``deleted``, ``not_found`` or ``not_active``."""
+    codes = {int(row["id"]): row for row in repo.unknown_codes(session_id)}
+    result = repo.delete_unknown_code(session_id, code_id)
+    if result == "deleted":
+        audit("inventory_session.unknown_code_removed", session_id=session_id, code=codes[code_id]["code"])
     return result

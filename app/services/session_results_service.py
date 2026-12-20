@@ -213,6 +213,13 @@ def build_results(inv_session: Mapping[str, Any]) -> dict[str, Any]:
         "per_location": per_location(rows, history),
         "timeline": timeline(inv_session, history, events),
         "counted_by": counted_by(events),
+        "unknown_codes": [
+            {
+                "code": row["code"], "location": row["location"] or "", "times": int(row["times"]),
+                "note": row["note"], "noted_by": row["noted_by"], "when": _short_time(row["updated_at"]),
+            }
+            for row in repo.unknown_codes(session_id)
+        ],
     }
 
 

@@ -10,6 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.services.fixed_assets_service import MAX_TEXT_LEN
 
 Name = Field(min_length=1, max_length=MAX_TEXT_LEN)
+ExternalId = Field(
+    default=None,
+    max_length=MAX_TEXT_LEN,
+    description="Your own id for the asset, e.g. its number in your accounting system. Unique among assets "
+    "that are not deleted. Empty means none.",
+)
+UpdatedAt = Field(description="When the record last changed, UTC, e.g. 2026-12-20T18:04:05.123Z. Use it with changed_since.")
 
 
 class Ref(BaseModel):
@@ -37,6 +44,9 @@ class FixedAsset(BaseModel):
     quantity: int
     initial_value: float = Field(description="Value of one item.")
     registration_date: dt.date
+    external_id: str | None
+    deleted: bool = Field(description="Only true in lists with include_deleted=true.")
+    updated_at: str = UpdatedAt
 
 
 class FixedAssetPage(BaseModel):
@@ -56,6 +66,7 @@ class FixedAssetCreate(BaseModel):
     quantity: int = Field(ge=0)
     initial_value: float = Field(ge=0, description="Value of one item.")
     registration_date: dt.date
+    external_id: str | None = ExternalId
 
 
 class FixedAssetUpdate(BaseModel):
@@ -70,6 +81,19 @@ class FixedAssetUpdate(BaseModel):
     quantity: int | None = Field(default=None, ge=0)
     initial_value: float | None = Field(default=None, ge=0)
     registration_date: dt.date | None = None
+    external_id: str | None = ExternalId
+
+
+class BulkUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[FixedAssetCreate] = Field(min_length=1, max_length=1000)
+
+
+class BulkResult(BaseModel):
+    created: int
+    updated: int
+    items: list[FixedAsset] = Field(description="The saved assets, in the order they were sent.")
 
 
 # --- Categories, locations, responsible persons -----------------------------------
@@ -85,6 +109,8 @@ class Category(BaseModel):
     id: str
     name: str
     assets_count: int
+    deleted: bool = Field(description="Only true in lists with include_deleted=true.")
+    updated_at: str = UpdatedAt
 
 
 class Location(BaseModel):
@@ -92,6 +118,8 @@ class Location(BaseModel):
     name: str
     assets_count: int
     sessions_count: int
+    deleted: bool = Field(description="Only true in lists with include_deleted=true.")
+    updated_at: str = UpdatedAt
 
 
 class ResponsiblePerson(BaseModel):
@@ -99,6 +127,8 @@ class ResponsiblePerson(BaseModel):
     name: str
     assets_count: int
     sessions_count: int
+    deleted: bool = Field(description="Only true in lists with include_deleted=true.")
+    updated_at: str = UpdatedAt
 
 
 class CategoryList(BaseModel):

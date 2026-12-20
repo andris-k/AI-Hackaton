@@ -9,7 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sqlite3
+import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
 
@@ -18,6 +21,7 @@ import pytest
 from app import db, main, tenancy
 from app.repositories import audit_repository, tenants_repository
 from app.services import api_keys_service, auth_service, tenant_service
+from tests.helpers import person_id
 
 ADMIN = "admin@example.com"
 
@@ -366,3 +370,190 @@ def test_only_admins_see_the_keys_page() -> None:
     reply = call("GET", "/api-keys", cookie=_login("user@example.com"))
     assert reply.status == 403
     assert call("POST", "/api-keys", cookie=_login("user@example.com"), form={"name": "x", "access": "write"}).status == 403
+
+
+# ---------------------------------------------------------------------------
+# Syncing: changed_since, deletions, external ids, bulk
+# ---------------------------------------------------------------------------
+
+
+def _tick() -> None:
+    """Change times have millisecond precision: make the next change later."""
+    time.sleep(0.01)
+
+
+def _changed(key: str, path: str, since: str, **params: str) -> list[dict]:
+    query = urlencode({"changed_since": since, **params})
+    return call("GET", f"/api/v1/{path}?{query}", key).json()["items"]
+
+
+def test_changed_since_returns_only_changes_oldest_first(key, refs) -> None:
+    first, second, third = (_asset(key, refs, name=name) for name in ("First", "Second", "Third"))
+    _tick()
+    since = datetime.now(timezone.utc).isoformat()
+    _tick()
+    call("PATCH", f"/api/v1/fixed-assets/{third['id']}", key, {"quantity": 9})
+    _tick()
+    call("PATCH", f"/api/v1/fixed-assets/{first['id']}", key, {"quantity": 9})
+
+    changed = _changed(key, "fixed-assets", since)
+    assert [a["name"] for a in changed] == ["Third", "First"]
+    assert changed[0]["updated_at"] < changed[1]["updated_at"]
+    # The last updated_at as the next starting point: that record comes again, nothing older.
+    assert [a["name"] for a in _changed(key, "fixed-assets", changed[-1]["updated_at"])] == ["First"]
+    # A time without a zone is UTC; another zone is converted.
+    local = datetime.fromisoformat(since).astimezone(timezone(timedelta(hours=2))).isoformat()
+    assert len(_changed(key, "fixed-assets", local)) == 2
+    assert len(_changed(key, "fixed-assets", since.replace("+00:00", ""))) == 2
+    assert call("GET", "/api/v1/fixed-assets?changed_since=yesterday", key).status == 422
+
+
+def test_deletions_are_visible_when_asked_for(key, refs) -> None:
+    asset = _asset(key, refs)
+    since = asset["updated_at"]
+    _tick()
+    call("DELETE", f"/api/v1/fixed-assets/{asset['id']}", key)
+
+    assert _changed(key, "fixed-assets", since) == []
+    [deleted] = _changed(key, "fixed-assets", since, include_deleted="true")
+    assert (deleted["id"], deleted["deleted"]) == (asset["id"], True)
+    assert deleted["updated_at"] > since
+    assert call("GET", "/api/v1/fixed-assets?include_deleted=true", key).json()["total"] == 1
+
+
+def test_renames_and_page_edits_count_as_changes(key, refs) -> None:
+    asset = _asset(key, refs)
+    for path, field in (("locations", "location_id"), ("categories", "category_id"),
+                        ("responsible-persons", "responsible_person_id")):
+        before = call("GET", f"/api/v1/fixed-assets/{asset['id']}", key).json()["updated_at"]
+        _tick()
+        call("PATCH", f"/api/v1/{path}/{refs[field]}", key, {"name": f"Renamed {path}"})
+        after = call("GET", f"/api/v1/fixed-assets/{asset['id']}", key).json()
+        assert after["updated_at"] > before, path
+
+    _tick()
+    with tenancy.use(tenancy.require()):
+        row = db.get_fixed_asset_by_id(asset["id"])
+        db.update_fixed_asset(asset["id"], "Edited on the page", row["category_id"], 1, 1.0,
+                              row["responsible_person_id"], "2026-03-01", location_id=row["location_id"])
+        edited = db.get_fixed_asset_by_id(asset["id"])
+        assert edited["updated_at"] > after["updated_at"]
+        assert edited["external_id"] == row["external_id"]  # the pages leave it alone
+        # Starting the app again changes nothing.
+        db.initialize_database()
+        assert db.get_fixed_asset_by_id(asset["id"])["updated_at"] == edited["updated_at"]
+
+
+def test_lookup_lists_show_changes_and_deletions(key) -> None:
+    kept = call("POST", "/api/v1/locations", key, {"name": "Kept"}).json()
+    gone = call("POST", "/api/v1/locations", key, {"name": "Gone"}).json()
+    _tick()
+    call("DELETE", f"/api/v1/locations/{gone['id']}", key)
+
+    assert [row["name"] for row in call("GET", "/api/v1/locations", key).json()["items"]] == ["Kept"]
+    changed = _changed(key, "locations", kept["updated_at"], include_deleted="true")
+    assert [(row["name"], row["deleted"]) for row in changed] == [("Kept", False), ("Gone", True)]
+    assert changed[1]["assets_count"] == 0
+
+
+def test_external_ids(key, refs) -> None:
+    asset = _asset(key, refs, external_id=" INV-001 ")
+    assert asset["external_id"] == "INV-001"
+    found = call("GET", "/api/v1/fixed-assets?external_id=INV-001", key).json()["items"]
+    assert [a["id"] for a in found] == [asset["id"]]
+
+    # Sending the same create again makes no second asset, and says which one has it.
+    again = call("POST", "/api/v1/fixed-assets", key, {**refs, "name": "Laptop", "quantity": 2, "initial_value": 1,
+                                                        "registration_date": "2026-03-01", "external_id": "INV-001"})
+    assert again.status == 409
+    assert again.json()["error"]["code"] == "external_id_taken"
+    assert again.json()["error"]["details"][0]["existing_id"] == asset["id"]
+    assert call("GET", "/api/v1/fixed-assets", key).json()["total"] == 1
+
+    other = _asset(key, refs, name="Other", external_id="INV-002")
+    assert call("PATCH", f"/api/v1/fixed-assets/{other['id']}", key, {"external_id": "INV-001"}).status == 409
+    assert call("PATCH", f"/api/v1/fixed-assets/{other['id']}", key, {"external_id": None}).json()["external_id"] is None
+    assert call("PATCH", f"/api/v1/fixed-assets/{other['id']}", key, {"name": "Renamed"}).json()["external_id"] is None
+
+    # A deleted asset's id can be used again.
+    call("DELETE", f"/api/v1/fixed-assets/{asset['id']}", key)
+    assert call("PATCH", f"/api/v1/fixed-assets/{other['id']}", key, {"external_id": "INV-001"}).status == 200
+
+    page = call("GET", f"/fixed-assets/id/{other['id']}", cookie=_login(ADMIN)).text
+    assert "External ID" in page and "INV-001" in page
+
+
+def _bulk_item(refs: dict[str, str], name: str, external_id: str | None = None, **fields: Any) -> dict:
+    return {"name": name, "quantity": 1, "initial_value": 10, "registration_date": "2026-05-01",
+            "external_id": external_id, **refs, **fields}
+
+
+def test_bulk_creates_and_updates_by_external_id(key, refs) -> None:
+    existing = _asset(key, refs, name="Old name", external_id="ERP-1", quantity=1)
+    reply = call("POST", "/api/v1/fixed-assets/bulk", key, {"items": [
+        _bulk_item(refs, "New name", "ERP-1", quantity=7, initial_value=900.5, registration_date="2026-03-01"),
+        _bulk_item(refs, "Brand new", "ERP-2"),
+        _bulk_item(refs, "No external id"),
+    ]})
+    assert reply.status == 200, reply.text
+    result = reply.json()
+    assert (result["created"], result["updated"]) == (2, 1)
+    assert [item["name"] for item in result["items"]] == ["New name", "Brand new", "No external id"]
+    assert result["items"][0]["id"] == existing["id"]
+    assert result["items"][0]["quantity"] == 7
+
+    with tenancy.use(tenancy.require()):
+        updated = audit_repository.list_entity_events("asset", existing["id"])[0]
+        created = audit_repository.list_events({"event": "asset.created"}, limit=10)
+    assert (updated["event"], updated["actor"]) == ("asset.updated", 'API key "ERP"')
+    assert json.loads(updated["details"])["changes"] == {"name": ["Old name", "New name"], "quantity": [1, 7]}
+    assert len(created) == 3
+
+
+def test_bulk_saves_nothing_when_an_item_is_invalid(key, refs) -> None:
+    reply = call("POST", "/api/v1/fixed-assets/bulk", key, {"items": [
+        _bulk_item(refs, "Fine", "A"),
+        _bulk_item(refs, "Bad category", category_id="missing"),
+        _bulk_item(refs, "Twice", "A"),
+    ]})
+    assert reply.status == 422
+    fields = {detail["field"] for detail in reply.json()["error"]["details"]}
+    assert fields == {"items.1.category_id", "items.0.external_id", "items.2.external_id"}
+    assert call("GET", "/api/v1/fixed-assets", key).json()["total"] == 0
+
+    # Fields of the wrong form are reported first, before what they refer to is checked.
+    reply = call("POST", "/api/v1/fixed-assets/bulk", key, {"items": [
+        _bulk_item(refs, "Bad category", category_id="missing"), _bulk_item(refs, "", quantity=-1)]})
+    assert {d["field"] for d in reply.json()["error"]["details"]} == {"items.1.name", "items.1.quantity"}
+
+    assert call("POST", "/api/v1/fixed-assets/bulk", key, {"items": []}).status == 422
+    too_many = {"items": [_bulk_item(refs, f"Asset {i}") for i in range(1001)]}
+    assert call("POST", "/api/v1/fixed-assets/bulk", key, too_many).status == 422
+    assert call("POST", "/api/v1/fixed-assets/bulk", _key("read", "BI"), {"items": [_bulk_item(refs, "x")]}).status == 403
+
+
+def test_older_databases_get_change_times_and_external_ids(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "old.db"))
+    with tenancy.use(tenancy.require()):
+        db.initialize_database()
+        category = db.create_fixed_asset_category("IT")["id"]
+        asset = db.create_fixed_asset("Old asset", category, 1, 1.0, person_id("Jane"), "2026-01-01")["id"]
+        connection = sqlite3.connect(tmp_path / "old.db")
+        for table in db.CHANGE_TRACKED_TABLES:
+            connection.execute(f"DROP TRIGGER trg_{table}_inserted")
+            connection.execute(f"DROP TRIGGER trg_{table}_updated")
+            connection.execute(f"DROP INDEX idx_{table}_updated_at")
+            connection.execute(f"ALTER TABLE {table} DROP COLUMN updated_at")
+        connection.execute("DROP TRIGGER trg_locations_renamed_touch_assets")
+        connection.execute("DROP INDEX ux_fixed_assets_active_external_id")
+        connection.execute("ALTER TABLE fixed_assets DROP COLUMN external_id")
+        connection.commit()
+        connection.close()
+
+        db.initialize_database()
+        row = db.get_fixed_asset_by_id(asset)
+        assert row["updated_at"] and row["external_id"] is None
+        _tick()
+        db.update_fixed_asset_category(category, "Computers")
+        assert db.get_fixed_asset_by_id(asset)["updated_at"] > row["updated_at"]
+        assert all(r["updated_at"] for r in db.list_lookup_rows("fixed_asset_categories"))

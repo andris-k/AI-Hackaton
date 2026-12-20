@@ -661,6 +661,7 @@ def render_fixed_asset_details_page(
             "registration_date": str(fixed_asset["registration_date"]),
             "image_url": _fixed_asset_image_url(fixed_asset["image_path"]),
             "deleted_at": fixed_asset["deleted_at"],
+            "external_id": fixed_asset["external_id"],
         },
         page=page,
         page_size=page_size,

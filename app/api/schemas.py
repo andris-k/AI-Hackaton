@@ -198,6 +198,70 @@ class ResultSummary(BaseModel):
     not_counted: int
 
 
+# --- Counting --------------------------------------------------------------------
+
+CountStatus = Literal["notcounted", "matched", "missing", "extra", "notfound"]
+
+
+class SessionAsset(BaseModel):
+    """An asset in a session, as the counting page shows it."""
+
+    asset_id: str
+    name: str
+    category: str
+    registered_location: Ref | None
+    registered_here: bool = Field(description="Registered at the session's active location.")
+    status: CountStatus = Field(description="notfound: marked as not found on purpose.")
+    expected: int = Field(description="Quantity on the asset when the session started.")
+    counted: int = Field(description="Counted at all locations together.")
+    counted_here: int = Field(description="Counted at the session's active location.")
+    counts: list[Count] = Field(description="How many were counted at each location.")
+    asset_deleted: bool
+
+
+class SessionAssets(BaseModel):
+    session: InventorySession
+    items: list[SessionAsset] = Field(description="Assets registered at the active location first, then by name.")
+
+
+class CountIn(BaseModel):
+    """Send `delta` to add to the count (1 by default, negative to take away),
+    `quantity` to set it, or `not_found: true` to record that it isn't there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(
+        min_length=1, max_length=200,
+        description="The asset: its id, what its label's QR code contains, or the first 8 characters of its id.",
+    )
+    delta: int | None = Field(default=None, ge=-1000, le=1000)
+    quantity: int | None = Field(default=None, ge=0, le=1_000_000)
+    not_found: bool = False
+
+
+class CountResult(BaseModel):
+    result: Literal["counted", "added"] = Field(
+        description="added: the asset was not in the session yet and was added with this count."
+    )
+    found_elsewhere: bool = Field(
+        description="Counted at the active location, but registered at another one."
+    )
+    message: str
+    asset: SessionAsset
+
+
+class ActiveLocationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    location_id: str | None = Field(description="null: count without a location.")
+
+
+class ReasonIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class InventoryResults(BaseModel):
     session: InventorySession
     summary: ResultSummary

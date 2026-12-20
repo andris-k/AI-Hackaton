@@ -20,6 +20,7 @@ from app.services import session_results_service as results_svc
 from app.services import fixed_assets_service as assets_service
 from app.services import inventory_sessions_service as svc
 from app.services import inventory_report_service as report_svc
+from app.services import session_actions_service as actions
 from app.views.pages import (
     render_add_inventory_session_page,
     render_edit_inventory_session_page,
@@ -620,19 +621,6 @@ _COUNT_RESULTS = {
 }
 
 
-def _resolve_asset_code(code: str) -> tuple[str | None, str | None]:
-    """(asset id, None), or (None, error result) for a scanned or typed code."""
-    asset_id, prefix = svc.parse_asset_code(code)
-    if asset_id:
-        return asset_id, None
-    if prefix:
-        matches = assets_repo.find_ids_by_prefix(prefix)
-        if len(matches) == 1:
-            return matches[0], None
-        return None, "ambiguous" if matches else "asset_not_found"
-    return None, "asset_not_found"
-
-
 def _count_outcome(session_id: str, asset_id: str, result: str) -> dict[str, object]:
     """Rebuild a count result after a redirect, from the current data."""
     outcome: dict[str, object] = {"result": result if result in _COUNT_RESULTS else "asset_not_found"}
@@ -733,38 +721,19 @@ def count_inventory_session(
             return JSONResponse({"result": "login_required", "message": "Please log in again."}, status_code=401)
         return render_login_page("Please log in to count inventory sessions.")
 
-    delta = max(-1000, min(delta, 1000))
     set_to: int | None = None
     if quantity.strip():
         try:
-            set_to = max(0, min(int(quantity), 1_000_000))
+            set_to = int(quantity)
         except ValueError:
             set_to = None
     marked_not_found = not_found in {"1", "true", "on", "yes"}
-    if marked_not_found:
-        set_to = 0
-    asset_id, error_result = _resolve_asset_code(code)
+    asset_id, error_result = actions.resolve_asset_code(code)
     outcome: dict[str, object]
     if asset_id is None:
         outcome = {"result": error_result}
     else:
-        if set_to is not None:
-            outcome = repo.set_count(session_id, asset_id, set_to, not_found=marked_not_found)
-        else:
-            outcome = repo.adjust_count(session_id, asset_id, delta)
-        if outcome.get("result") in {"counted", "added"}:
-            change = {"set_to": set_to} if set_to is not None else {"delta": delta}
-            audit(
-                "inventory_session.count_changed",
-                session_id=session_id,
-                asset_id=asset_id,
-                name=outcome.get("name"),
-                **change,
-                **({"not_found": True} if marked_not_found else {}),
-                location=outcome.get("location"),
-                quantity=outcome.get("quantity"),
-                added_to_session=outcome.get("result") == "added",
-            )
+        outcome = actions.record_count(session_id, asset_id, delta=delta, set_to=set_to, not_found=marked_not_found)
 
     message, kind = svc.count_message(outcome)
     if marked_not_found and outcome.get("result") == "counted":
@@ -988,19 +957,8 @@ def set_active_location(
     if inv_session is None:
         return render_login_page("Inventory session not found.")
 
-    new_location_id = assets_service.optional_id(location_id)
-    try:
-        result = repo.set_active_location(session_id, new_location_id, int(user["id"]))
-    except ValueError:
-        result = "location_not_found"
-    if result == "changed":
-        new_location = locations_repo.get_by_id(new_location_id) if new_location_id else None
-        audit(
-            "inventory_session.location_changed",
-            session_id=session_id,
-            changes={"location": [inv_session["location"], new_location["name"] if new_location else None]},
-        )
-    elif result != "unchanged":
+    result = actions.change_active_location(inv_session, assets_service.optional_id(location_id), int(user["id"]))
+    if result not in ("changed", "unchanged"):
         message = {
             "closed": "The active location can only be changed while the session is New or Active.",
             "location_not_found": "Selected location does not exist.",
@@ -1183,31 +1141,13 @@ def start_inventory_session(
     if inv_session is None:
         return render_login_page("Inventory session not found.")
 
-    current_status = str(inv_session["status"])
-    transition_error = svc.transition_error(current_status, "Active")
+    transition_error = actions.change_status(inv_session, "Active", actor_user_id=int(user["id"]))
     if transition_error:
         return _render_details_with_message(
             user_email=str(user["email"]),
             session_id=session_id,
             message=transition_error,
         )
-
-    repo.update_session(
-        session_id=session_id,
-        date_from=str(inv_session["date_from"]),
-        date_to=str(inv_session["date_to"]),
-        status="Active",
-        notes=str(inv_session["notes"] or ""),
-        completion_reason=str(inv_session["completion_reason"] or ""),
-        cancellation_reason=str(inv_session["cancellation_reason"] or ""),
-        actor_user_id=int(user["id"]),
-    )
-
-    audit(
-        "inventory_session.started",
-        session_id=session_id,
-        from_status=current_status,
-    )
     return RedirectResponse(
         url=f"/inventory-sessions/id/{session_id}",
         status_code=303,
@@ -1233,9 +1173,7 @@ def complete_inventory_session(
         return render_login_page("Inventory session not found.")
 
     current_status = str(inv_session["status"])
-    transition_error = svc.transition_error(current_status, "Completed")
-    if not completion_reason.strip():
-        transition_error = transition_error or "Completion reason is required when completing a session."
+    transition_error = actions.change_status(inv_session, "Completed", completion_reason, int(user["id"]))
     if transition_error:
         if back == "finish" and current_status == "Active":
             return render_inventory_session_finish_page(
@@ -1247,24 +1185,6 @@ def complete_inventory_session(
             session_id=session_id,
             message=transition_error,
         )
-
-    repo.update_session(
-        session_id=session_id,
-        date_from=str(inv_session["date_from"]),
-        date_to=str(inv_session["date_to"]),
-        status="Completed",
-        notes=str(inv_session["notes"] or ""),
-        completion_reason=completion_reason,
-        cancellation_reason=str(inv_session["cancellation_reason"] or ""),
-        actor_user_id=int(user["id"]),
-    )
-
-    audit(
-        "inventory_session.completed",
-        session_id=session_id,
-        from_status=current_status,
-        reason=completion_reason.strip(),
-    )
     return RedirectResponse(
         url=f"/inventory-sessions/id/{session_id}",
         status_code=303,
@@ -1288,34 +1208,13 @@ def cancel_inventory_session(
     if inv_session is None:
         return render_login_page("Inventory session not found.")
 
-    current_status = str(inv_session["status"])
-    transition_error = svc.transition_error(current_status, "Cancelled")
-    if not cancellation_reason.strip():
-        transition_error = transition_error or "Cancellation reason is required when cancelling a session."
+    transition_error = actions.change_status(inv_session, "Cancelled", cancellation_reason, int(user["id"]))
     if transition_error:
         return _render_details_with_message(
             user_email=str(user["email"]),
             session_id=session_id,
             message=transition_error,
         )
-
-    repo.update_session(
-        session_id=session_id,
-        date_from=str(inv_session["date_from"]),
-        date_to=str(inv_session["date_to"]),
-        status="Cancelled",
-        notes=str(inv_session["notes"] or ""),
-        completion_reason=str(inv_session["completion_reason"] or ""),
-        cancellation_reason=cancellation_reason,
-        actor_user_id=int(user["id"]),
-    )
-
-    audit(
-        "inventory_session.cancelled",
-        session_id=session_id,
-        from_status=current_status,
-        reason=cancellation_reason.strip(),
-    )
     return RedirectResponse(
         url=f"/inventory-sessions/id/{session_id}",
         status_code=303,

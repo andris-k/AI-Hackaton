@@ -1,4 +1,5 @@
-"""/inventory-sessions: read inventory sessions and their results."""
+"""/inventory-sessions: read inventory sessions and their results, count assets, and start,
+complete or cancel a session."""
 
 from __future__ import annotations
 
@@ -7,19 +8,28 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.auth import api_client
-from app.api.errors import not_found
+from app.api.auth import api_client, writer
+from app.api.errors import ApiError, not_found
 from app.api.schemas import (
+    ActiveLocationIn,
     Count,
+    CountIn,
+    CountResult,
     InventoryResults,
     InventorySession,
     InventorySessionList,
     Ref,
+    ReasonIn,
     ResultRow,
     ResultSummary,
+    SessionAsset,
+    SessionAssets,
     SessionStatus,
 )
 from app.repositories import inventory_sessions_repository as sessions_repo
+from app.services import counting_workspace_service as workspace
+from app.services import inventory_sessions_service
+from app.services import session_actions_service as actions
 from app.services import session_results_service as results_svc
 
 router = APIRouter(prefix="/inventory-sessions", tags=["Inventory sessions"], dependencies=[Depends(api_client)])
@@ -103,3 +113,131 @@ def get_results(session_id: str) -> InventoryResults:
             for row in rows
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# Counting
+# ---------------------------------------------------------------------------
+
+# Count outcomes that are not a count: (status, error code). Messages come from the counting page's.
+_COUNT_ERRORS = {
+    "session_not_found": (404, "not_found"),
+    "not_active": (409, "session_not_active"),
+    "asset_not_found": (422, "asset_not_found"),
+    "ambiguous": (422, "ambiguous_code"),
+    "asset_deleted": (409, "asset_deleted"),
+    "not_linked": (409, "not_in_session"),
+    "not_counted_here": (409, "nothing_counted_here"),
+}
+_CLOSED = "Only possible while the session is New or Active."
+
+
+def to_session_asset(row: Mapping[str, Any]) -> SessionAsset:
+    status = "notcounted" if row["status_key"] == "todo" else row["status_key"]
+    location_id = row["register_location_id"]
+    return SessionAsset(
+        asset_id=row["id"],
+        name=row["name"],
+        category=row["category"],
+        registered_location=Ref(id=location_id, name=row["register_location"]) if location_id else None,
+        registered_here=row["at_location"],
+        status=status,
+        expected=row["expected"],
+        counted=row["total"],
+        counted_here=row["here"],
+        counts=[
+            Count(location=Ref(id=location_id, name=location or "") if location_id else None, quantity=quantity)
+            for location_id, location, quantity in row["counts"]
+        ],
+        asset_deleted=row["deleted"],
+    )
+
+
+@router.get("/{session_id}/assets", response_model=SessionAssets, summary="Get the assets to count")
+def get_session_assets(session_id: str) -> SessionAssets:
+    """Every asset in the session with what is expected and what was counted, at the
+    active location and everywhere. What a scanner app shows while counting."""
+    inv_session = _session(session_id)
+    rows = workspace.build_rows(inv_session)
+    return SessionAssets(session=to_session(inv_session), items=[to_session_asset(row) for row in rows])
+
+
+@router.post("/{session_id}/counts", response_model=CountResult, summary="Count an asset",
+             dependencies=[Depends(writer)])
+def count_asset(session_id: str, body: CountIn) -> CountResult:
+    """Record a count at the session's active location, like scanning a label on the
+    counting page. The session must be Active. An asset that is not in the session
+    yet is added to it, also when it is registered somewhere else."""
+    modes = sum((body.delta is not None, body.quantity is not None, body.not_found))
+    if modes > 1:
+        raise ApiError(422, "invalid_request", "Send only one of delta, quantity and not_found.")
+    if body.delta == 0:
+        raise ApiError(422, "invalid_request", "delta may not be 0.", [{"field": "delta", "message": "May not be 0."}])
+    inv_session = _session(session_id)
+
+    asset_id, error_result = actions.resolve_asset_code(body.code)
+    if asset_id is None:
+        outcome: dict[str, Any] = {"result": error_result}
+    else:
+        outcome = actions.record_count(
+            session_id, asset_id, delta=body.delta if body.delta is not None else 1,
+            set_to=body.quantity, not_found=body.not_found,
+        )
+    result = outcome.get("result")
+    message, _ = inventory_sessions_service.count_message(outcome)
+    if result not in ("counted", "added"):
+        status, code = _COUNT_ERRORS.get(str(result), (422, "asset_not_found"))
+        details = [{"field": "code", "message": message}] if code in ("asset_not_found", "ambiguous_code") else None
+        raise ApiError(status, code, message, details)
+
+    row = next(r for r in workspace.build_rows(_session(session_id)) if r["id"] == asset_id)
+    return CountResult(
+        result=result, found_elsewhere=bool(outcome.get("other_location")),
+        message=message, asset=to_session_asset(row),
+    )
+
+
+@router.put("/{session_id}/active-location", response_model=InventorySession,
+            summary="Change the active location", dependencies=[Depends(writer)])
+def set_active_location(session_id: str, body: ActiveLocationIn) -> InventorySession:
+    """Counts from now on are recorded at this location. Each change is kept in the
+    session's location history. Possible while the session is New or Active."""
+    inv_session = _session(session_id)
+    result = actions.change_active_location(inv_session, body.location_id)
+    if result == "location_not_found":
+        raise ApiError(422, "invalid_request", "Location not found.",
+                       [{"field": "location_id", "message": "Location not found."}])
+    if result == "closed":
+        raise ApiError(409, "session_closed", _CLOSED)
+    if result == "session_not_found":
+        raise not_found("Inventory session")
+    return to_session(_session(session_id))
+
+
+def _change_status(session_id: str, target: str, reason: str = "") -> InventorySession:
+    error = actions.change_status(_session(session_id), target, reason)
+    if error:
+        raise ApiError(409, "invalid_transition", error)
+    return to_session(_session(session_id))
+
+
+@router.post("/{session_id}/start", response_model=InventorySession, summary="Start a session",
+             dependencies=[Depends(writer)])
+def start_session(session_id: str) -> InventorySession:
+    """New → Active. Saves each asset's current quantity as its expected quantity, and counting can begin."""
+    return _change_status(session_id, "Active")
+
+
+@router.post("/{session_id}/complete", response_model=InventorySession, summary="Complete a session",
+             dependencies=[Depends(writer)])
+def complete_session(session_id: str, body: ReasonIn) -> InventorySession:
+    """Active → Completed, with a reason. The counts are final; assets never counted show as
+    `notcounted` in the results. Asset quantities in the register are not changed."""
+    return _change_status(session_id, "Completed", body.reason)
+
+
+@router.post("/{session_id}/cancel", response_model=InventorySession, summary="Cancel a session",
+             dependencies=[Depends(writer)])
+def cancel_session(session_id: str, body: ReasonIn) -> InventorySession:
+    """New or Active → Cancelled, with a reason."""
+    return _change_status(session_id, "Cancelled", body.reason)

@@ -138,10 +138,14 @@ def timeline(inv_session: Mapping[str, Any], history: Sequence[Mapping[str, Any]
     def by(email: object) -> str:
         return f"by {email}" if email else ""
 
+    # Who started, completed or cancelled it last, from the audit log: an API key
+    # has no user account, so the session itself doesn't record it.
+    actors = {row["event"]: row["actor"] for row in events}
+
     if inv_session["created_at"]:
         entries.append((str(inv_session["created_at"]), "start", "Created", by(inv_session["created_by_email"])))
     if inv_session["started_at"]:
-        entries.append((str(inv_session["started_at"]), "active", "Started", by(inv_session["started_by_email"])))
+        entries.append((str(inv_session["started_at"]), "active", "Started", by(inv_session["started_by_email"] or actors.get("inventory_session.started"))))
     for entry in history:
         entries.append((
             str(entry["activated_at"]), "location", f"Counting at {entry['location'] or 'no location'}",
@@ -158,10 +162,10 @@ def timeline(inv_session: Mapping[str, Any], history: Sequence[Mapping[str, Any]
             entries.append((str(row["created_at"]), "reopen", "Reopened", by(row["actor"]) + reason))
     if inv_session["status"] == "Completed" and inv_session["completed_at"]:
         reason = f" · “{inv_session['completion_reason']}”" if inv_session["completion_reason"] else ""
-        entries.append((str(inv_session["completed_at"]), "end", "Completed", by(inv_session["completed_by_email"]) + reason))
+        entries.append((str(inv_session["completed_at"]), "end", "Completed", by(inv_session["completed_by_email"] or actors.get("inventory_session.completed")) + reason))
     if inv_session["status"] == "Cancelled" and inv_session["cancelled_at"]:
         reason = f" · “{inv_session['cancellation_reason']}”" if inv_session["cancellation_reason"] else ""
-        entries.append((str(inv_session["cancelled_at"]), "cancel", "Cancelled", by(inv_session["cancelled_by_email"]) + reason))
+        entries.append((str(inv_session["cancelled_at"]), "cancel", "Cancelled", by(inv_session["cancelled_by_email"] or actors.get("inventory_session.cancelled")) + reason))
 
     entries.sort(key=lambda e: (_moment(e[0]), _KIND_ORDER.get(e[1], 2)))
     return [{"when": _short_time(t), "kind": kind, "what": what, "detail": detail} for t, kind, what, detail in entries]

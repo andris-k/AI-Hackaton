@@ -168,9 +168,8 @@ def get_session_assets(session_id: str) -> SessionAssets:
     return SessionAssets(session=to_session(inv_session), items=[to_session_asset(row) for row in rows])
 
 
-@router.post("/{session_id}/counts", response_model=CountResult, summary="Count an asset",
-             dependencies=[Depends(writer)])
-def count_asset(session_id: str, body: CountIn) -> CountResult:
+@router.post("/{session_id}/counts", response_model=CountResult, summary="Count an asset")
+def count_asset(session_id: str, body: CountIn, client: ApiClient = Depends(writer)) -> CountResult:
     """Record a count at the session's active location, like scanning a label on the
     counting page. The session must be Active. An asset that is not in the session
     yet is added to it, also when it is registered somewhere else."""
@@ -181,7 +180,7 @@ def count_asset(session_id: str, body: CountIn) -> CountResult:
         raise ApiError(422, "invalid_request", "delta may not be 0.", [{"field": "delta", "message": "May not be 0."}])
     inv_session = _session(session_id)
 
-    location_outcome = actions.change_location_by_code(inv_session, body.code)
+    location_outcome = actions.change_location_by_code(inv_session, body.code, client.user_id)
     if location_outcome is not None:
         message, _ = actions.location_message(location_outcome)
         if location_outcome["result"] == "not_active":
@@ -216,12 +215,12 @@ def count_asset(session_id: str, body: CountIn) -> CountResult:
 
 
 @router.put("/{session_id}/active-location", response_model=InventorySession,
-            summary="Change the active location", dependencies=[Depends(writer)])
-def set_active_location(session_id: str, body: ActiveLocationIn) -> InventorySession:
+            summary="Change the active location")
+def set_active_location(session_id: str, body: ActiveLocationIn, client: ApiClient = Depends(writer)) -> InventorySession:
     """Counts from now on are recorded at this location. Each change is kept in the
     session's location history. Possible while the session is New or Active."""
     inv_session = _session(session_id)
-    result = actions.change_active_location(inv_session, body.location_id)
+    result = actions.change_active_location(inv_session, body.location_id, client.user_id)
     if result == "location_not_found":
         raise ApiError(422, "invalid_request", "Location not found.",
                        [{"field": "location_id", "message": "Location not found."}])
@@ -232,33 +231,30 @@ def set_active_location(session_id: str, body: ActiveLocationIn) -> InventorySes
     return to_session(_session(session_id))
 
 
-def _change_status(session_id: str, target: str, reason: str = "") -> InventorySession:
-    error = actions.change_status(_session(session_id), target, reason)
+def _change_status(client: ApiClient, session_id: str, target: str, reason: str = "") -> InventorySession:
+    error = actions.change_status(_session(session_id), target, reason, client.user_id)
     if error:
         raise ApiError(409, "invalid_transition", error)
     return to_session(_session(session_id))
 
 
-@router.post("/{session_id}/start", response_model=InventorySession, summary="Start a session",
-             dependencies=[Depends(writer)])
-def start_session(session_id: str) -> InventorySession:
+@router.post("/{session_id}/start", response_model=InventorySession, summary="Start a session")
+def start_session(session_id: str, client: ApiClient = Depends(writer)) -> InventorySession:
     """New → Active. Saves each asset's current quantity as its expected quantity, and counting can begin."""
-    return _change_status(session_id, "Active")
+    return _change_status(client, session_id, "Active")
 
 
-@router.post("/{session_id}/complete", response_model=InventorySession, summary="Complete a session",
-             dependencies=[Depends(writer)])
-def complete_session(session_id: str, body: ReasonIn) -> InventorySession:
+@router.post("/{session_id}/complete", response_model=InventorySession, summary="Complete a session")
+def complete_session(session_id: str, body: ReasonIn, client: ApiClient = Depends(writer)) -> InventorySession:
     """Active → Completed, with a reason. The counts are final; assets never counted show as
     `notcounted` in the results. Asset quantities in the register are not changed."""
-    return _change_status(session_id, "Completed", body.reason)
+    return _change_status(client, session_id, "Completed", body.reason)
 
 
-@router.post("/{session_id}/cancel", response_model=InventorySession, summary="Cancel a session",
-             dependencies=[Depends(writer)])
-def cancel_session(session_id: str, body: ReasonIn) -> InventorySession:
+@router.post("/{session_id}/cancel", response_model=InventorySession, summary="Cancel a session")
+def cancel_session(session_id: str, body: ReasonIn, client: ApiClient = Depends(writer)) -> InventorySession:
     """New or Active → Cancelled, with a reason."""
-    return _change_status(session_id, "Cancelled", body.reason)
+    return _change_status(client, session_id, "Cancelled", body.reason)
 
 
 # ---------------------------------------------------------------------------

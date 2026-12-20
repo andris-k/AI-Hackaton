@@ -40,7 +40,10 @@ def connect_code(api_url: str, full_key: str) -> str:
 
 
 def _page(request: Request, user: sqlite3.Row, **kwargs: object) -> HTMLResponse:
-    return render_api_keys_page(user["email"], keys=api_keys_service.list_keys(), api_url=_api_url(request), **kwargs)
+    return render_api_keys_page(
+        user["email"], keys=api_keys_service.list_keys(), devices=api_keys_service.list_devices(),
+        api_url=_api_url(request), **kwargs,
+    )
 
 
 @router.get("/api-keys", response_class=HTMLResponse)
@@ -77,4 +80,4 @@ def revoke_api_key(request: Request, key_id: str, session_token: str | None = Co
         return denied
     if not api_keys_service.revoke_key(key_id):
         return _page(request, user, message="API key not found or already revoked.", message_kind="error")
-    return _page(request, user, message="API key revoked. It no longer works.", message_kind="success")
+    return _page(request, user, message="Revoked. It no longer works.", message_kind="success")

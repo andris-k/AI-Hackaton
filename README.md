@@ -196,7 +196,9 @@ curl -H "Authorization: Bearer fais_..." https://assets.example.com/api/v1/fixed
 
 Counting follows the counting page: counts are recorded at the session's active location, an asset that isn't in the session yet is added when it is counted, and the session must be Active. Completing a session never changes asset quantities in the register.
 
-**Phone apps.** When an administrator creates a key, the page also shows a QR code holding `{"api_url": ..., "key": ...}`, so a scanner app can connect without typing the key. Codes that match no asset (`/counts` answers `asset_not_found`) can be noted with `/unknown-codes` for an administrator to follow up; they appear on the results page and in `/results`, and don't change the counts or the register.
+**Phone apps.** Users sign in with their own email and password (`POST /auth/sign-in`, with a device name) and get a key that acts as them: what they count carries their name. `POST /auth/sign-out` ends it; administrators see and revoke signed-in phones on the API keys page, and deactivating a user signs out all their phones. After 10 failed sign-ins for an email within 15 minutes, the API answers `429`. Alternatively, when an administrator creates a key, the page shows a QR code holding `{"api_url": ..., "key": ...}`, so a shared scanner can connect without typing the key.
+
+**Retrying safely.** Send an `Idempotency-Key` header (e.g. a UUID) with a POST, PUT, PATCH or DELETE. A retry with the same key within 24 hours gets the first answer back (marked `Idempotent-Replayed: true`) and nothing is done twice, so a phone on a bad connection never counts an asset twice. In production the API answers only over HTTPS; set `API_ALLOW_HTTP=1` to allow plain HTTP on a closed network. Codes that match no asset (`/counts` answers `asset_not_found`) can be noted with `/unknown-codes` for an administrator to follow up; they appear on the results page and in `/results`, and don't change the counts or the register.
 
 The API follows the pages' rules: the same validation, names unique ignoring case, deleted assets kept for the sessions they were in, and lists that are still in use can't be deleted. Changes made with a key appear in the audit log under the key's name, e.g. `API key "Accounting system"`. Errors are JSON, `{"error": {"code": ..., "message": ..., "details": [...]}}`, with `401` for a missing or invalid key, `403` for a read-only key that tries to change data, `404`, `409` for a name that is taken or a record in use, and `422` for an invalid request.
 
@@ -317,6 +319,7 @@ All settings are environment variables. None are needed for local development.
 | `ADMIN_EMAIL` | First admin account, created on startup if missing | — |
 | `ADMIN_PASSWORD` | Its password, at least 12 characters | — |
 | `ADMIN_EMAILS` | Comma-separated emails that are always administrators of the main tenant and manage the tenants (made admin at every start, no approval needed). More administrators can be added on the Users page | `ADMIN_EMAIL` in production, `admin@example.com` in development |
+| `API_ALLOW_HTTP` | `1`: the API also answers over plain HTTP in production (keys then travel in clear text) | off: in production the API answers only over HTTPS (behind a proxy, as reported by `X-Forwarded-Proto`) |
 | `APP_BASE_URL` | Public URL used in emailed links and in the QR codes on asset labels, e.g. `https://assets.example.com` | — (labels use the URL the page was opened on) |
 | `SMTP_HOST` | Mail server for password reset emails | — (reset off in production) |
 | `SMTP_PORT` | Mail server port | `587` |

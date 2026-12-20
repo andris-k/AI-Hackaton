@@ -50,7 +50,11 @@ def _start_session(tenant: tenancy.Tenant, user: sqlite3.Row) -> str:
     return tenancy.seal_token(tenant, session_token)
 
 
-def login_user(email: str, password: str) -> tuple[sqlite3.Row | None, str | None, str | None]:
+def check_credentials(
+    email: str, password: str
+) -> tuple[tenancy.Tenant | None, sqlite3.Row | None, str | None]:
+    """(tenant, user, None) when the user may sign in, else (None, None, why not).
+    Failures are audited. Used by the login page and by the API's device sign-in."""
     if not email or not password:
         return None, None, "Both email and password are required."
 
@@ -75,7 +79,13 @@ def login_user(email: str, password: str) -> tuple[sqlite3.Row | None, str | Non
         if user["deactivated_at"]:
             audit("auth.login_failed", actor=email, reason="deactivated", user_id=user["id"])
             return None, None, DEACTIVATED_LOGIN_MESSAGE
+    return tenant, user, None
 
+
+def login_user(email: str, password: str) -> tuple[sqlite3.Row | None, str | None, str | None]:
+    tenant, user, error = check_credentials(email, password)
+    if error:
+        return None, None, error
     session_token = _start_session(tenant, user)
     audit("auth.login", user_id=user["id"])
     return user, session_token, None

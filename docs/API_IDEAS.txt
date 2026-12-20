@@ -41,8 +41,6 @@ counts, active location, start, complete, cancel).
 --------------
 - Webhooks: notify outside systems when assets change or a session is
   completed (with signed payloads and retries).
-- Idempotency-Key header on POST requests so retries never create
-  duplicates.
 - ETag / If-Match on updates so two systems do not overwrite each other.
 
 

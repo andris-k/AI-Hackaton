@@ -151,5 +151,11 @@ def session_cookie_secure() -> bool:
     return _env_flag("SESSION_COOKIE_SECURE", is_production())
 
 
+def api_allow_http() -> bool:
+    """Let the API answer over plain HTTP in production too, e.g. on a closed
+    network without certificates. Off by default: keys would travel in clear text."""
+    return _env_flag("API_ALLOW_HTTP", False)
+
+
 def session_cookie_samesite() -> str:
     return "strict" if is_production() else "lax"

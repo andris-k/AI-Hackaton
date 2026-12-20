@@ -84,6 +84,42 @@
         </section>
 
         <section class="section-card">
+            <h3>Signed-in phones <span class="filter-count">{{ devices | length }}</span></h3>
+            <p class="api-key-help">People who signed in to a phone app with their own account. What they count carries their name. Revoke a lost phone here; deactivating a user signs out all their phones.</p>
+            {% if devices %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Device</th>
+                            <th>User</th>
+                            <th class="col-created" style="width: 220px;">Signed in</th>
+                            <th class="col-created" style="width: 160px;">Last used</th>
+                            <th class="action-cell" style="width: 110px;"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for device in devices %}
+                        <tr>
+                            <td>{{ device.name }}</td>
+                            <td>{{ device.email }}</td>
+                            <td class="col-created">{{ device.created_at }}</td>
+                            <td class="col-created">{{ device.last_used_at or "Never" }}</td>
+                            <td class="action-cell">
+                                <form method="post" action="/api-keys/{{ device.id }}/revoke"
+                                      data-confirm="Sign out “{{ device.name }}” of {{ device.email }}?" onsubmit="return confirm(this.dataset.confirm);">
+                                    <button type="submit" class="btn-danger">Revoke</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="section-card">
             <h3>Using a key</h3>
             <p class="api-key-help">Send the key in the <code>Authorization</code> header of every request:</p>
             <pre class="code-sample">curl -H "Authorization: Bearer &lt;key&gt;" {{ api_url }}/fixed-assets</pre>

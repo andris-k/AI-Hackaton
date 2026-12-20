@@ -12,7 +12,11 @@ from app.logging_config import set_request_user
 from app.services import api_keys_service
 from app.services.api_keys_service import ApiClient
 
-_bearer = HTTPBearer(auto_error=False, description="An API key, created by an administrator on the API keys page.")
+_bearer = HTTPBearer(
+    auto_error=False,
+    description="An API key, created by an administrator on the API keys page, or the key a user gets by "
+    "signing in from a phone app (POST /auth/sign-in).",
+)
 
 
 async def api_client(credentials: HTTPAuthorizationCredentials | None = Security(_bearer)) -> ApiClient:
@@ -28,7 +32,10 @@ async def api_client(credentials: HTTPAuthorizationCredentials | None = Security
     if client is None:
         raise ApiError(401, "invalid_key", "The API key is not valid. It may have been revoked.")
     tenancy.activate(client.tenant)
-    set_request_user(f"api-key:{client.key_id}", client.actor)
+    if client.user_id is not None:
+        set_request_user(client.user_id, client.actor)
+    else:
+        set_request_user(f"api-key:{client.key_id}", client.actor)
     return client
 
 

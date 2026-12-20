@@ -17,9 +17,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
+from starlette.requests import Request
 
 from app import db, main, tenancy
 from app.repositories import audit_repository, tenants_repository
+from app.api import account as account_api
+from app.api import protection
 from app.routers import api_keys as api_keys_router
 from app.services import api_keys_service, auth_service, tenant_service
 from app.services import session_results_service as results_svc
@@ -43,10 +46,12 @@ class Reply:
 
 
 def call(method: str, path: str, key: str | None = None, body: Any = None, *,
-         cookie: str | None = None, form: dict | None = None) -> Reply:
+         cookie: str | None = None, form: dict | None = None, headers: dict[str, str] | None = None) -> Reply:
     """One HTTP request to the app, without a server."""
     path, _, query = path.partition("?")
+    extra_headers = headers or {}
     headers = [(b"host", b"testserver")]
+    headers += [(name.lower().encode(), value.encode()) for name, value in extra_headers.items()]
     if form is not None:
         data = urlencode(form).encode()
         headers.append((b"content-type", b"application/x-www-form-urlencoded"))
@@ -130,7 +135,7 @@ def test_requests_without_a_valid_key_are_refused(key) -> None:
 
 
 def test_me_describes_the_key(key) -> None:
-    assert call("GET", "/api/v1/me", key).json() == {"key_name": "ERP", "access": "write", "organization": "Main organization"}
+    assert call("GET", "/api/v1/me", key).json() == {"key_name": "ERP", "access": "write", "organization": "Main organization", "user_email": None}
 
 
 def test_revoked_key_stops_working(key) -> None:
@@ -780,3 +785,121 @@ def test_location_labels_on_the_pages(key, counting) -> None:
                  form={"code": f"http://testserver/locations/id/{store}"})
     assert reply.status == 303 and reply.headers["location"].endswith("/count?notice=location")
     assert call("GET", f"/api/v1/inventory-sessions/{session_id}", key).json()["location"]["name"] == "Store"
+
+
+# ---------------------------------------------------------------------------
+# Signing in from a phone, safe retries, HTTPS
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_failed_sign_ins():
+    account_api.reset_failures()
+    yield
+    account_api.reset_failures()
+
+
+def _counter() -> int:
+    """An approved, ordinary user: counter@example.com."""
+    code = tenants_repository.get_by_id(tenancy.DEFAULT_TENANT_ID)["join_code"]
+    user, _, error = auth_service.register_user("counter@example.com", "password123", "password123", code)
+    assert error is None
+    with tenancy.use(tenancy.require()):
+        db.approve_user(user["id"], db.get_user_by_email(ADMIN)["id"])
+    return int(user["id"])
+
+
+def _sign_in(email: str = "counter@example.com", password: str = "password123", device: str = "Anna's phone") -> Reply:
+    return call("POST", "/api/v1/auth/sign-in", None, {"email": email, "password": password, "device_name": device})
+
+
+def test_users_sign_in_from_a_phone_and_count_under_their_name(key, counting) -> None:
+    _counter()
+    signed_in = _sign_in()
+    assert signed_in.status == 201, signed_in.text
+    phone = signed_in.json()["key"]
+    assert signed_in.json()["user_email"] == "counter@example.com"
+    assert call("GET", "/api/v1/me", phone).json() == {
+        "key_name": "Anna's phone", "access": "write", "organization": "Main organization",
+        "user_email": "counter@example.com"}
+
+    session_id = counting["session"]
+    base = f"/api/v1/inventory-sessions/{session_id}"
+    assert call("POST", f"{base}/start", phone).json()["status"] == "Active"
+    _count(phone, session_id, code=counting["laptop"]["id"])
+    with tenancy.use(tenancy.require()):
+        people = results_svc.build_results(db.get_inventory_session_by_id(session_id))["counted_by"]
+        started_by = db.get_inventory_session_by_id(session_id)["started_by_email"]
+    assert [p["name"] for p in people] == ["counter@example.com"]
+    assert started_by == "counter@example.com"
+
+    page = call("GET", "/api-keys", cookie=_login(ADMIN)).text
+    assert "Anna&#39;s phone" in page and "counter@example.com" in page
+    # Device sign-ins aren't listed as keys.
+    with tenancy.use(tenancy.require()):
+        assert [k["name"] for k in api_keys_service.list_keys()] == ["ERP"]
+
+    assert call("POST", "/api/v1/auth/sign-out", phone).status == 204
+    assert call("GET", "/api/v1/me", phone).status == 401
+    assert call("POST", "/api/v1/auth/sign-out", key).json()["error"]["code"] == "not_a_sign_in"
+
+
+def test_a_deactivated_users_phone_stops_working() -> None:
+    user_id = _counter()
+    phone = _sign_in().json()["key"]
+    with tenancy.use(tenancy.require()):
+        assert auth_service.deactivate_account(db.get_user_by_email(ADMIN), user_id) is None
+    assert call("GET", "/api/v1/me", phone).status == 401
+    assert _sign_in().json()["error"]["code"] == "sign_in_failed"
+
+
+def test_failed_sign_ins_are_limited() -> None:
+    _counter()
+    for _ in range(account_api.MAX_FAILURES):
+        reply = _sign_in(password="wrong-password")
+        assert (reply.status, reply.json()["error"]["code"]) == (401, "sign_in_failed")
+    blocked = _sign_in()
+    assert (blocked.status, blocked.json()["error"]["code"]) == (429, "too_many_attempts")
+    assert int(blocked.headers["retry-after"]) > 0
+
+
+def test_a_retried_request_is_done_once(key, refs) -> None:
+    body = {"name": "Printer", "quantity": 1, "initial_value": 100, "registration_date": "2026-03-01", **refs}
+    retry = {"Idempotency-Key": "create-printer-1"}
+    first = call("POST", "/api/v1/fixed-assets", key, body, headers=retry)
+    again = call("POST", "/api/v1/fixed-assets", key, body, headers=retry)
+    assert (first.status, again.status) == (201, 201)
+    assert again.json()["id"] == first.json()["id"]
+    assert again.headers["idempotent-replayed"] == "true" and "idempotent-replayed" not in first.headers
+    assert call("GET", "/api/v1/fixed-assets?search=Printer", key).json()["total"] == 1
+
+    other = call("POST", "/api/v1/fixed-assets", key, {**body, "name": "Scanner"}, headers=retry)
+    assert (other.status, other.json()["error"]["code"]) == (422, "idempotency_key_reused")
+    # Keys are per API key: another client may use the same one.
+    assert call("POST", "/api/v1/fixed-assets", _key(name="Other"), body, headers=retry).json()["id"] != first.json()["id"]
+    too_long = call("POST", "/api/v1/fixed-assets", key, body, headers={"Idempotency-Key": "x" * 256})
+    assert too_long.status == 422
+
+
+def test_a_retried_count_counts_once(key, counting) -> None:
+    session_id = counting["session"]
+    call("POST", f"/api/v1/inventory-sessions/{session_id}/start", key)
+    path = f"/api/v1/inventory-sessions/{session_id}/counts"
+    for _ in range(3):
+        reply = call("POST", path, key, {"code": counting["laptop"]["id"]}, headers={"Idempotency-Key": "scan-1"})
+        assert reply.json()["asset"]["counted"] == 1
+    assert call("POST", path, key, {"code": counting["laptop"]["id"]}, headers={"Idempotency-Key": "scan-2"}).json()["asset"]["counted"] == 2
+
+
+def test_production_needs_https(monkeypatch) -> None:
+    def request(scheme: str, host: str) -> Request:
+        return Request({"type": "http", "method": "GET", "path": "/me", "headers": [], "scheme": scheme,
+                        "server": ("x", 443), "client": (host, 1), "query_string": b""})
+
+    assert not protection.https_required(request("http", "203.0.113.5"))  # development
+    monkeypatch.setenv("APP_ENV", "production")
+    assert protection.https_required(request("http", "203.0.113.5"))
+    assert not protection.https_required(request("https", "203.0.113.5"))
+    assert not protection.https_required(request("http", "127.0.0.1"))  # health checks on the machine
+    monkeypatch.setenv("API_ALLOW_HTTP", "1")
+    assert not protection.https_required(request("http", "203.0.113.5"))

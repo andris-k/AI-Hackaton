@@ -14,9 +14,11 @@ _CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_f
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, status: int, code: str, message: str, details: list[dict[str, Any]] | None = None,
+                 headers: dict[str, str] | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message, self.details = status, code, message, details
+        self.headers = headers
 
 
 def not_found(what: str) -> ApiError:
@@ -32,8 +34,9 @@ def error_response(status: int, code: str, message: str, details: list[dict[str,
 
 
 async def api_error_handler(request: Request, error: ApiError) -> JSONResponse:
-    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else None
-    return error_response(error.status, error.code, error.message, error.details, headers)
+    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else {}
+    headers.update(error.headers or {})
+    return error_response(error.status, error.code, error.message, error.details, headers or None)
 
 
 async def http_error_handler(request: Request, error: StarletteHTTPException) -> JSONResponse:

@@ -27,9 +27,27 @@ class Ref(BaseModel):
 
 
 class Me(BaseModel):
-    key_name: str
+    key_name: str = Field(description="The key's name, or the device name of a sign-in.")
     access: Literal["read", "write"]
     organization: str
+    user_email: str | None = Field(default=None, description="The signed-in user, for a device sign-in; else null.")
+
+
+class SignInIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=1, max_length=320)
+    password: str = Field(min_length=1, max_length=1000)
+    device_name: str = Field(
+        default="", max_length=100, description="Shown to administrators, e.g. \"Anna's phone\"."
+    )
+
+
+class SignInResult(BaseModel):
+    key: str = Field(description="Send it as `Authorization: Bearer <key>`. Keep it safe on the device.")
+    user_email: str
+    organization: str
+    access: Literal["read", "write"]
 
 
 # --- Fixed assets ------------------------------------------------------------

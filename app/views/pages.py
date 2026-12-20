@@ -395,6 +395,7 @@ def render_api_keys_page(
     *,
     keys: list[object],
     api_url: str,
+    devices: list[object] = (),
     new_key: dict[str, str] | None = None,
     form: dict[str, str] | None = None,
     message: str | None = None,
@@ -409,6 +410,10 @@ def render_api_keys_page(
         keys=[
             {**dict(key), "created_at": utc_minutes(key["created_at"]), "last_used_at": utc_minutes(key["last_used_at"])}
             for key in keys
+        ],
+        devices=[
+            {**dict(d), "created_at": utc_minutes(d["created_at"]), "last_used_at": utc_minutes(d["last_used_at"])}
+            for d in devices
         ],
         api_url=api_url,
         new_key=new_key,

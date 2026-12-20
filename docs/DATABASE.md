@@ -174,10 +174,20 @@ erDiagram
         TEXT created_by
         TEXT last_used_at
         TEXT revoked_at
+        INTEGER user_id FK
+    }
+    api_idempotency {
+        TEXT key_id PK
+        TEXT idempotency_key PK
+        TEXT fingerprint
+        INTEGER status
+        TEXT content_type
+        BLOB body
+        TEXT created_at
     }
 ```
 
-`audit_events` has no foreign keys. It refers to records by `entity_type` and `entity_id`, so it keeps working after a record is deleted. `api_keys` has none either: `created_by` is the email of the administrator, kept as text.
+`audit_events` has no foreign keys. It refers to records by `entity_type` and `entity_id`, so it keeps working after a record is deleted. `api_keys` has one: `user_id` → `users.id` (`ON DELETE CASCADE`) for device sign-ins; `created_by` is an email, kept as text. `api_idempotency.key_id` is the `api_keys.id` that sent the request, without a foreign key.
 
 ### `users`
 
@@ -418,6 +428,18 @@ Keys for the public API (`app/repositories/api_keys_repository.py`). See [Public
 | `created_at`, `created_by` | TEXT | When, and the administrator's email |
 | `last_used_at` | TEXT | Updated at most once a minute |
 | `revoked_at` | TEXT | Set when revoked; a revoked key never works again. The row is kept |
+| `user_id` | INTEGER | → `users.id`. Set for a device sign-in (a user signed in from a phone app, `POST /auth/sign-in`): the key acts as that user, has `write` access, and stops working while the user is deactivated or waiting for approval. `NULL` for keys administrators create. Added to existing databases at startup |
+
+### `api_idempotency`
+
+Answers to API requests sent with an `Idempotency-Key` header, so a retried request gets the first answer instead of being done twice. One row per API key and idempotency key; rows older than 24 hours are deleted when a new one is added.
+
+| Column | Type | Notes |
+|---|---|---|
+| `key_id`, `idempotency_key` | TEXT PK | The calling key's `api_keys.id`, and the header's value (up to 255 characters) |
+| `fingerprint` | TEXT | SHA-256 of the method, path, query and body. The same idempotency key with another request is refused |
+| `status`, `content_type`, `body` | | The stored answer. `status` NULL: the first request is still running. Answers with a server error (5xx) are not kept, so they can be retried |
+| `created_at` | TEXT | When the first request came in |
 
 ## Logical deletion
 
@@ -462,7 +484,7 @@ There is no migration tool. On startup, `auth_service.initialize_defaults()` cre
    * for assets that have no `category_id`, creates a category for each free-text `fixed_assets.category` value and links them. Other assets are left alone, so a deleted category is not created again from the name on a deleted asset;
    * adds `fixed_assets.external_id` and its unique index;
    * last, adds `updated_at` to the four tables in [Change times](#change-times), with their triggers and indexes (`_add_change_tracking`). Rows that have no time yet get the time of the migration. This runs after the migrations above because rebuilding a table drops its triggers.
-2. `initialize_audit_storage()`. Creates `audit_events` and its indexes; `initialize_api_key_storage()` creates `api_keys`.
+2. `initialize_audit_storage()`. Creates `audit_events` and its indexes; `initialize_api_key_storage()` creates `api_keys` and `api_idempotency`.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).
 4. `ensure_configured_admins()`. Makes the accounts in `ADMIN_EMAIL` / `ADMIN_EMAILS` active administrators.
 

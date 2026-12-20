@@ -92,6 +92,7 @@ _FIELD_LABELS = {
     "account_exists": "Account exists",
     "date_from": "Date from",
     "date_to": "Date to",
+    "external_id": "External ID",
 }
 # Shown elsewhere in the row (as the item or link), so left out of the details column.
 _HIDDEN_FIELDS = {"asset_id", "category_id", "location_id", "responsible_person_id", "session_id", "user_id", "name"}

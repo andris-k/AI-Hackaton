@@ -188,12 +188,21 @@ curl -H "Authorization: Bearer fais_..." https://assets.example.com/api/v1/fixed
 
 | Endpoint | Read | Write |
 |---|---|---|
-| `/fixed-assets` | list with the same filters as the page, paged (`page`, `page_size` up to 500); one asset | create, update the fields sent (`PATCH`), delete |
+| `/fixed-assets` | list with the same filters as the page, paged (`page`, `page_size` up to 500); one asset | create, update the fields sent (`PATCH`), delete; `/bulk`: create or update up to 1000 at once |
 | `/categories`, `/locations`, `/responsible-persons` | list with usage counts; one item | create, rename (`PATCH`), delete when unused |
 | `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset | — |
 | `/me` | the key's name, access and organization | — |
 
 The API follows the pages' rules: the same validation, names unique ignoring case, deleted assets kept for the sessions they were in, and lists that are still in use can't be deleted. Changes made with a key appear in the audit log under the key's name, e.g. `API key "Accounting system"`. Errors are JSON, `{"error": {"code": ..., "message": ..., "details": [...]}}`, with `401` for a missing or invalid key, `403` for a read-only key that tries to change data, `404`, `409` for a name that is taken or a record in use, and `422` for an invalid request.
+
+**Syncing.** Other systems can keep a copy up to date without reading everything again:
+
+* **Only what changed.** Assets, categories, locations and responsible persons have an `updated_at` time (UTC, milliseconds). Lists take `changed_since`, return what changed at or after it, oldest first, and a sync keeps the largest `updated_at` it received for next time. Any change counts, whether made on the pages, through the API, by the CSV import or by renaming the category, location or person of an asset. Database triggers set the time, so no code path can forget it.
+* **Deletions.** `include_deleted=true` also returns deleted records, with `"deleted": true`.
+* **External IDs.** An asset can carry the other system's own id, `external_id`, unique among assets that are not deleted, and the list can be filtered by it. Creating an asset with an external ID that is taken answers `409` with the existing asset's id, so a request that is sent twice still creates one asset. The asset page shows it.
+* **Bulk.** `POST /fixed-assets/bulk` saves up to 1000 assets in one transaction, all or none: an item whose `external_id` belongs to an asset updates it, any other item creates one. Errors name the item, e.g. `items.3.category_id`.
+
+After upgrading, every existing record gets the time of the upgrade as its `updated_at`, so the first sync after it returns everything.
 
 The code is in `app/api/`: a separate FastAPI app mounted at `/api/v1`, using the same repositories and services as the pages. Not in this version: images, inventory session changes and counting, and rate limits.
 

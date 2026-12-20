@@ -4,6 +4,8 @@ import sqlite3
 from typing import Any
 
 from app.db import (
+    KEEP_EXTERNAL_ID,
+    DuplicateExternalIdError,
     count_fixed_assets,
     create_fixed_asset,
     create_fixed_asset_category,
@@ -17,8 +19,10 @@ from app.db import (
     list_fixed_asset_categories_with_usage,
     list_fixed_asset_names,
     list_fixed_assets,
+    list_lookup_rows,
     update_fixed_asset,
     update_fixed_asset_category,
+    upsert_fixed_assets,
 )
 
 
@@ -47,6 +51,7 @@ def create_asset(
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
+    external_id: str | None = None,
 ) -> sqlite3.Row:
     return create_fixed_asset(
         name=name,
@@ -57,6 +62,7 @@ def create_asset(
         registration_date=registration_date,
         image_path=image_path,
         location_id=location_id,
+        external_id=external_id,
     )
 
 
@@ -70,6 +76,7 @@ def update_asset(
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
+    external_id: object = KEEP_EXTERNAL_ID,
 ) -> sqlite3.Row | None:
     return update_fixed_asset(
         fixed_asset_id=fixed_asset_id,
@@ -81,7 +88,17 @@ def update_asset(
         registration_date=registration_date,
         image_path=image_path,
         location_id=location_id,
+        external_id=external_id,
     )
+
+
+def upsert_assets(items: list[dict[str, Any]]) -> list[tuple[sqlite3.Row | None, sqlite3.Row]]:
+    return upsert_fixed_assets(items)
+
+
+def list_changes(table: str, *, include_deleted: bool = False, changed_since: str | None = None) -> list[sqlite3.Row]:
+    """Categories, locations or responsible persons with their change times."""
+    return list_lookup_rows(table, include_deleted=include_deleted, changed_since=changed_since)
 
 
 def delete_asset(fixed_asset_id: str) -> bool:

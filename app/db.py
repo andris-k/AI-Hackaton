@@ -362,6 +362,7 @@ def initialize_database() -> None:
         # Created after the links table's own migration above: rebuilding a
         # parent table would cascade-delete these rows.
         _create_session_location_tables(connection)
+        _create_unknown_codes_table(connection)
 
         # Assets from before categories were a table have only the name: give them
         # a category. Only those: other assets may have the name of a category that
@@ -541,6 +542,31 @@ def _link_responsible_persons(connection: sqlite3.Connection, table: str) -> Non
             """,
             (*persons[key], row["name"], row["deleted"]),
         )
+
+
+def _create_unknown_codes_table(connection: sqlite3.Connection) -> None:
+    """Codes scanned during a session that match no asset: a label of an asset
+    that isn't in the register yet, or a misprint. One row per code and location;
+    ``times`` counts the scans. They don't change the register or the counts."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS inventory_session_unknown_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inventory_session_id TEXT NOT NULL REFERENCES inventory_sessions(id) ON DELETE CASCADE,
+            code TEXT NOT NULL,
+            location_id TEXT REFERENCES locations(id),
+            times INTEGER NOT NULL DEFAULT 1 CHECK (times >= 1),
+            note TEXT NOT NULL DEFAULT '',
+            noted_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_inventory_session_unknown_codes_session "
+        "ON inventory_session_unknown_codes(inventory_session_id)"
+    )
 
 
 def _create_session_location_tables(connection: sqlite3.Connection) -> None:
@@ -3013,3 +3039,93 @@ def delete_inventory_session(session_id: str) -> bool:
             (session_id,),
         )
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Unknown codes noted during a session
+# ---------------------------------------------------------------------------
+
+_UNKNOWN_CODE_SELECT = """
+    SELECT codes.id, codes.inventory_session_id, codes.code, codes.location_id,
+           locations.name AS location, codes.times, codes.note, codes.noted_by,
+           codes.created_at, codes.updated_at
+    FROM inventory_session_unknown_codes AS codes
+    LEFT JOIN locations ON locations.id = codes.location_id
+"""
+
+
+def note_unknown_code(session_id: str, code: str, note: str = "", noted_by: str = "") -> dict[str, Any]:
+    """Note a code that matches no asset, at the session's active location.
+
+    Noting the same code at the same location again adds to ``times`` (and
+    replaces the note when one is given). Returns ``{"result": "noted", "code":
+    row}``, or ``session_not_found`` / ``not_active``.
+    """
+    with db_session() as connection:
+        session = connection.execute(
+            "SELECT status, location_id FROM inventory_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if session is None:
+            return {"result": "session_not_found"}
+        if session["status"] != "Active":
+            return {"result": "not_active"}
+        now = _utc_now_text()
+        existing = connection.execute(
+            """
+            SELECT id FROM inventory_session_unknown_codes
+            WHERE inventory_session_id = ? AND code = ? AND location_id IS ?
+            """,
+            (session_id, code, session["location_id"]),
+        ).fetchone()
+        if existing is None:
+            code_id = connection.execute(
+                """
+                INSERT INTO inventory_session_unknown_codes
+                    (inventory_session_id, code, location_id, note, noted_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, code, session["location_id"], note, noted_by, now, now),
+            ).lastrowid
+        else:
+            code_id = existing["id"]
+            connection.execute(
+                """
+                UPDATE inventory_session_unknown_codes
+                SET times = times + 1, note = CASE WHEN ? <> '' THEN ? ELSE note END,
+                    noted_by = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (note, note, noted_by, now, code_id),
+            )
+        connection.execute("UPDATE inventory_sessions SET updated_at = ? WHERE id = ?", (now, session_id))
+        row = connection.execute(_UNKNOWN_CODE_SELECT + " WHERE codes.id = ?", (code_id,)).fetchone()
+        return {"result": "noted", "code": row}
+
+
+def list_unknown_codes(session_id: str) -> list[sqlite3.Row]:
+    """A session's unknown codes, most recently noted first."""
+    with db_session() as connection:
+        return connection.execute(
+            _UNKNOWN_CODE_SELECT + " WHERE codes.inventory_session_id = ? ORDER BY codes.updated_at DESC, codes.id DESC",
+            (session_id,),
+        ).fetchall()
+
+
+def delete_unknown_code(session_id: str, code_id: int) -> str:
+    """Remove a noted code, e.g. one scanned by mistake: ``deleted``,
+    ``not_found``, or ``not_active`` (only while the session is Active)."""
+    with db_session() as connection:
+        session = connection.execute("SELECT status FROM inventory_sessions WHERE id = ?", (session_id,)).fetchone()
+        if session is None:
+            return "not_found"
+        if session["status"] != "Active":
+            return "not_active"
+        deleted = connection.execute(
+            "DELETE FROM inventory_session_unknown_codes WHERE id = ? AND inventory_session_id = ?",
+            (code_id, session_id),
+        ).rowcount
+        if deleted:
+            connection.execute(
+                "UPDATE inventory_sessions SET updated_at = ? WHERE id = ?", (_utc_now_text(), session_id)
+            )
+        return "deleted" if deleted else "not_found"

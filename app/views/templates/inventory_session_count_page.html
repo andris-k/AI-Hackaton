@@ -279,6 +279,11 @@
             body.set("delta", "1");
             // No row buttons are in use while scanning, so finished rows can leave the list.
             return post(base + "/count", body, true).then((data) => {
+                // A location label switches the active location: reload to show it.
+                if (data && data.result === "location_changed") {
+                    window.location.href = base + "/count?notice=location";
+                    return data;
+                }
                 if (data && (data.result === "counted" || data.result === "added")) {
                     scanInput.value = "";
                     closeResults();

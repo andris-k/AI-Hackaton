@@ -137,6 +137,18 @@ _ASSET_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 _SHORT_ID_RE = re.compile(r"^[0-9a-f][0-9a-f-]{5,34}$", re.IGNORECASE)
 
 
+# A location label's QR code holds the location's URL: .../locations/id/<id>.
+_LOCATION_CODE_RE = re.compile(
+    r"/locations/id/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE
+)
+
+
+def parse_location_code(code: str) -> str | None:
+    """The location id in a scanned location label, or None for any other code."""
+    match = _LOCATION_CODE_RE.search((code or "").strip())
+    return match.group(1).lower() if match else None
+
+
 def parse_asset_code(code: str) -> tuple[str | None, str | None]:
     """Read a scanned or typed asset code.
 

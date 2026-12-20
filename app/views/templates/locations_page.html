@@ -3,9 +3,10 @@
         <div class="page-header">
             <div>
                 <h2>Locations</h2>
-                <p class="page-context">Where assets are kept: rooms, buildings or sites. An inventory session can cover one location.</p>
+                <p class="page-context">Where assets are kept: rooms, buildings or sites. An inventory session can cover one location. Print a QR label for each location's door: scanning it while counting switches the session to that location.</p>
             </div>
             <div class="page-actions">
+                <a href="/locations/labels.pdf">Print labels</a>
                 <a href="/fixed-assets">← Fixed assets</a>
             </div>
         </div>
@@ -30,7 +31,7 @@
                             <th>Location name</th>
                             <th class="numeric-cell" style="width: 120px;">Assets</th>
                             <th class="numeric-cell" style="width: 120px;">Sessions</th>
-                            <th class="action-cell" style="width: 160px;"><span class="visually-hidden">Actions</span></th>
+                            <th class="action-cell" style="width: 210px;"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -40,6 +41,7 @@
                             <td class="numeric-cell"><a href="{{ location.assets_href }}">{{ location.assets_count }}</a></td>
                             <td class="numeric-cell">{{ location.sessions_count }}</td>
                             <td class="action-cell">
+                                <a href="/locations/id/{{ location.id }}/label.pdf" title="QR label for the door: scan it while counting to switch to this location">Label</a>
                                 <a href="/locations/{{ location.id }}/edit">Edit</a>
                                 <form method="post" action="/locations/{{ location.id }}/delete" onsubmit="return confirm('Delete this location?');">
                                     <button type="submit">Delete</button>

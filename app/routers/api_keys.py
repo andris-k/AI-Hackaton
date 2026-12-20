@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter, Cookie, Form, Request
 from fastapi.responses import HTMLResponse
+from markupsafe import Markup
 
 from app import config
 from app.api import PREFIX as API_PREFIX
 from app.routers.access import require_admin
 from app.services import api_keys_service
+from app.services import asset_labels_service as labels_svc
 from app.views.pages import render_api_keys_page
 
 router = APIRouter()
@@ -25,11 +28,19 @@ def _admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLResponse 
     )
 
 
-def _page(request: Request, user: sqlite3.Row, **kwargs: object) -> HTMLResponse:
+def _api_url(request: Request) -> str:
     base_url = config.app_base_url() or str(request.base_url).rstrip("/")
-    return render_api_keys_page(
-        user["email"], keys=api_keys_service.list_keys(), api_url=base_url + API_PREFIX, **kwargs
-    )
+    return base_url + API_PREFIX
+
+
+def connect_code(api_url: str, full_key: str) -> str:
+    """What a new key's QR code holds, for a phone app to connect without typing:
+    {"api_url": ..., "key": ...} as JSON."""
+    return json.dumps({"api_url": api_url, "key": full_key}, separators=(",", ":"))
+
+
+def _page(request: Request, user: sqlite3.Row, **kwargs: object) -> HTMLResponse:
+    return render_api_keys_page(user["email"], keys=api_keys_service.list_keys(), api_url=_api_url(request), **kwargs)
 
 
 @router.get("/api-keys", response_class=HTMLResponse)
@@ -52,7 +63,8 @@ def create_api_key(
         key, full_key = api_keys_service.create_key(name, access, user["email"])
     except ValueError as error:
         return _page(request, user, form={"name": name, "access": access}, message=str(error), message_kind="error")
-    response = _page(request, user, new_key={"name": key["name"], "value": full_key})
+    qr = Markup(labels_svc.qr_svg(connect_code(_api_url(request), full_key)))
+    response = _page(request, user, new_key={"name": key["name"], "value": full_key, "qr": qr})
     # The page shows the key itself: don't keep it in any cache.
     response.headers["Cache-Control"] = "no-store"
     return response

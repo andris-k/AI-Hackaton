@@ -20,6 +20,7 @@ import pytest
 
 from app import db, main, tenancy
 from app.repositories import audit_repository, tenants_repository
+from app.routers import api_keys as api_keys_router
 from app.services import api_keys_service, auth_service, tenant_service
 from app.services import session_results_service as results_svc
 from tests.helpers import person_id
@@ -303,7 +304,8 @@ def test_sessions_and_results(key, refs) -> None:
 
     results = call("GET", f"/api/v1/inventory-sessions/{session_id}/results", key).json()
     assert results["session"]["id"] == session_id
-    assert results["summary"] == {"assets": 1, "matched": 0, "missing": 1, "extra": 0, "not_found": 0, "not_counted": 0}
+    assert results["summary"] == {"assets": 1, "matched": 0, "missing": 1, "extra": 0, "not_found": 0, "not_counted": 0, "unknown_codes": 0}
+    assert results["unknown_codes"] == []
     row = results["items"][0]
     assert (row["asset_id"], row["status"], row["expected"], row["counted"], row["difference"]) == (asset["id"], "missing", 2, 1, -1)
     assert row["difference_value"] == -900.5
@@ -618,7 +620,7 @@ def test_count_a_session_from_start_to_finish(key, counting) -> None:
     assert _count(key, session_id, code=laptop["id"]).status == 409
 
     summary = call("GET", f"{base}/results", key).json()["summary"]
-    assert summary == {"assets": 3, "matched": 2, "missing": 0, "extra": 0, "not_found": 1, "not_counted": 0}
+    assert summary == {"assets": 3, "matched": 2, "missing": 0, "extra": 0, "not_found": 1, "not_counted": 0, "unknown_codes": 0}
     # The register keeps its quantities.
     assert call("GET", f"/api/v1/fixed-assets/{laptop['id']}", key).json()["quantity"] == 2
 
@@ -686,3 +688,95 @@ def test_active_location_must_exist(key, counting) -> None:
     assert (reply.status, reply.json()["error"]["details"][0]["field"]) == (422, "location_id")
     assert call("PUT", f"{base}/active-location", key, {"location_id": counting["store"]}).json()["location"]["name"] == "Store"
     assert call("PUT", f"{base}/active-location", key, {"location_id": None}).json()["location"] is None
+
+
+# ---------------------------------------------------------------------------
+# For a phone app: connect by QR code, location labels, unknown codes
+# ---------------------------------------------------------------------------
+
+
+def test_a_new_key_comes_with_a_qr_code_to_connect_a_phone() -> None:
+    page = call("POST", "/api-keys", cookie=_login(ADMIN), form={"name": "Scanner", "access": "write"})
+    assert 'class="new-key-qr-code"' in page.text and "<svg" in page.text
+    assert json.loads(api_keys_router.connect_code("https://x.example/api/v1", "fais_t.s")) == {
+        "api_url": "https://x.example/api/v1", "key": "fais_t.s"}
+    # The QR code is shown with the key only, never again.
+    assert "new-key-qr-code" not in call("GET", "/api-keys", cookie=_login(ADMIN)).text
+
+
+def test_scanning_a_location_label_switches_the_active_location(key, counting) -> None:
+    session_id, store = counting["session"], counting["store"]
+    base = f"/api/v1/inventory-sessions/{session_id}"
+    label = f"https://assets.example.com/locations/id/{store}"
+    assert _count(key, session_id, code=label).json()["error"]["code"] == "session_not_active"
+
+    call("POST", f"{base}/start", key)
+    switched = _count(key, session_id, code=label).json()
+    assert (switched["result"], switched["asset"], switched["location"]["name"]) == ("location_changed", None, "Store")
+    assert switched["message"] == "Now counting at Store."
+    assert call("GET", base, key).json()["location"]["id"] == store
+
+    desk = _count(key, session_id, code=counting["desk"]["id"]).json()
+    assert desk["asset"]["counts"][0]["location"]["name"] == "Store"
+
+    gone = call("POST", "/api/v1/locations", key, {"name": "Basement"}).json()["id"]
+    call("DELETE", f"/api/v1/locations/{gone}", key)
+    reply = _count(key, session_id, code=f"https://assets.example.com/locations/id/{gone}")
+    assert (reply.status, reply.json()["error"]["code"]) == (422, "location_not_found")
+
+
+def test_unknown_codes_are_noted_and_reported(key, counting) -> None:
+    session_id = counting["session"]
+    base = f"/api/v1/inventory-sessions/{session_id}"
+    note = {"code": "FA-09971", "note": "Grey desk, old label"}
+    assert call("POST", f"{base}/unknown-codes", key, note).json()["error"]["code"] == "session_not_active"
+
+    call("POST", f"{base}/start", key)
+    call("PUT", f"{base}/active-location", key, {"location_id": counting["location_id"]})
+    first = call("POST", f"{base}/unknown-codes", key, note)
+    assert first.status == 201
+    noted = first.json()
+    assert (noted["code"], noted["times"], noted["location"]["name"], noted["noted_by"]) == (
+        "FA-09971", 1, "Riga office", 'API key "ERP"')
+    again = call("POST", f"{base}/unknown-codes", key, {"code": "FA-09971"}).json()
+    assert (again["id"], again["times"], again["note"]) == (noted["id"], 2, "Grey desk, old label")
+
+    known = call("POST", f"{base}/unknown-codes", key, {"code": counting["laptop"]["id"]})
+    assert (known.status, known.json()["error"]["code"]) == (409, "known_code")
+    assert known.json()["error"]["details"][0]["existing_id"] == counting["laptop"]["id"]
+    assert call("POST", f"{base}/unknown-codes", _key("read", "BI"), note).status == 403
+
+    other = call("POST", f"{base}/unknown-codes", key, {"code": "typo"}).json()
+    assert [c["code"] for c in call("GET", f"{base}/unknown-codes", key).json()["items"]] == ["typo", "FA-09971"]
+    assert call("DELETE", f"{base}/unknown-codes/{other['id']}", key).status == 204
+    assert call("DELETE", f"{base}/unknown-codes/{other['id']}", key).status == 404
+
+    results = call("GET", f"{base}/results", key).json()
+    assert results["summary"]["unknown_codes"] == 1
+    assert [c["code"] for c in results["unknown_codes"]] == ["FA-09971"]
+
+    call("POST", f"{base}/complete", key, {"reason": "Done"})
+    assert call("DELETE", f"{base}/unknown-codes/{noted['id']}", key).status == 409
+    page = call("GET", f"/inventory-sessions/id/{session_id}", cookie=_login(ADMIN)).text
+    assert "Unknown codes" in page and "FA-09971" in page and "Grey desk, old label" in page
+
+
+def test_location_labels_on_the_pages(key, counting) -> None:
+    token = _login(ADMIN)
+    store = counting["store"]
+    sheet = call("GET", "/locations/labels.pdf", cookie=token)
+    assert (sheet.status, sheet.headers["content-type"]) == (200, "application/pdf")
+    assert sheet.content.startswith(b"%PDF")
+    assert call("GET", f"/locations/id/{store}/label.pdf", cookie=token).content.startswith(b"%PDF")
+    assert 'href="/locations/labels.pdf"' in call("GET", "/locations", cookie=token).text
+
+    opened = call("GET", f"/locations/id/{store}", cookie=token)
+    assert (opened.status, opened.headers["location"]) == (303, "/fixed-assets?location=Store")
+
+    # On the counting page, scanning the label switches the location.
+    session_id = counting["session"]
+    call("POST", f"/api/v1/inventory-sessions/{session_id}/start", key)
+    reply = call("POST", f"/inventory-sessions/id/{session_id}/count", cookie=token,
+                 form={"code": f"http://testserver/locations/id/{store}"})
+    assert reply.status == 303 and reply.headers["location"].endswith("/count?notice=location")
+    assert call("GET", f"/api/v1/inventory-sessions/{session_id}", key).json()["location"]["name"] == "Store"

@@ -681,7 +681,11 @@ def count_inventory_session_page(
     )
 
 
-_NOTICES = {"details": "Session details saved.", "removed": "Asset removed from the session."}
+_NOTICES = {
+    "details": "Session details saved.",
+    "removed": "Asset removed from the session.",
+    "location": "Active location changed by its label. Counts are now recorded here.",
+}
 
 
 def _workspace_payload(session_id: str, asset_id: str | None) -> dict[str, object]:
@@ -728,6 +732,15 @@ def count_inventory_session(
         except ValueError:
             set_to = None
     marked_not_found = not_found in {"1", "true", "on", "yes"}
+    inv_session = repo.get_session_by_id(session_id)
+    location_outcome = actions.change_location_by_code(inv_session, code, int(user["id"])) if inv_session else None
+    if location_outcome is not None:
+        # A location label: the counter has walked into that location.
+        message, kind = actions.location_message(location_outcome)
+        if wants_json:
+            return JSONResponse({**location_outcome, "message": message, "kind": kind})
+        notice = "location" if location_outcome["result"] == "location_changed" else ""
+        return RedirectResponse(url=f"/inventory-sessions/id/{session_id}/count?notice={notice}", status_code=303)
     asset_id, error_result = actions.resolve_asset_code(code)
     outcome: dict[str, object]
     if asset_id is None:

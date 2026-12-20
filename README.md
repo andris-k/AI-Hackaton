@@ -133,6 +133,7 @@ Submitted credentials are checked against the SQLite database, and successful lo
 * `/analytics` - asset value or number of assets by category and by location, assets registered per month, and how many assets matched in completed sessions; each chart can be shown as a table
 * `/users` - user accounts, administrators only: approve, give administrator rights, deactivate
 * `/organization` - organization settings, administrators only: the name and the join link
+* `/api-keys` - API keys, administrators only: create read-only or read and write keys, see when each was last used, revoke them
 * `/fixed-assets` - protected fixed assets management page
 * `/fixed-assets/add` - separate page for adding a fixed asset
 * `/fixed-assets/id/{fixed_asset_id}` - fixed asset details page, with the asset's QR label
@@ -174,6 +175,27 @@ Fixed assets page also supports filtering by:
 * `registration_date_to`
 
 `registration_date_from` and `registration_date_to` form a date interval filter.
+
+## Public API
+
+Other systems (accounting and ERP systems, reporting tools, scanner apps) use the data through a JSON API at `/api/v1`. Its interactive documentation, with every endpoint, field and error, is at `/api/v1/docs`; the OpenAPI description is at `/api/v1/openapi.json`. Both are on in production too.
+
+**Keys.** A tenant's administrators create keys on the API keys page. Each key is read-only (for reporting tools) or read and write, works only for its own tenant, and is shown once when it is created; only a hash of it is stored. Revoking a key stops it at once, and so does suspending the tenant. Send the key in a header:
+
+```bash
+curl -H "Authorization: Bearer fais_..." https://assets.example.com/api/v1/fixed-assets
+```
+
+| Endpoint | Read | Write |
+|---|---|---|
+| `/fixed-assets` | list with the same filters as the page, paged (`page`, `page_size` up to 500); one asset | create, update the fields sent (`PATCH`), delete |
+| `/categories`, `/locations`, `/responsible-persons` | list with usage counts; one item | create, rename (`PATCH`), delete when unused |
+| `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset | — |
+| `/me` | the key's name, access and organization | — |
+
+The API follows the pages' rules: the same validation, names unique ignoring case, deleted assets kept for the sessions they were in, and lists that are still in use can't be deleted. Changes made with a key appear in the audit log under the key's name, e.g. `API key "Accounting system"`. Errors are JSON, `{"error": {"code": ..., "message": ..., "details": [...]}}`, with `401` for a missing or invalid key, `403` for a read-only key that tries to change data, `404`, `409` for a name that is taken or a record in use, and `422` for an invalid request.
+
+The code is in `app/api/`: a separate FastAPI app mounted at `/api/v1`, using the same repositories and services as the pages. Not in this version: images, inventory session changes and counting, and rate limits.
 
 ## Database
 
@@ -244,7 +266,7 @@ In production the app:
 * creates the first admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if that user doesn't exist yet (an existing user's password is never overwritten);
 * emails password reset links when SMTP is configured, answering the same way whether or not the email is registered; without SMTP, password reset is turned off;
 * sets `Secure` and `SameSite=Strict` on the session cookie and sends HSTS and other security headers;
-* turns off the API docs at `/docs`, `/redoc` and `/openapi.json`;
+* turns off the internal API docs at `/docs`, `/redoc` and `/openapi.json` (the public API's documentation at `/api/v1/docs` stays on);
 * hides the demo-credentials hint on the login page.
 
 ### Tenants

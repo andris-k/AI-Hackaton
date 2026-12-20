@@ -114,7 +114,8 @@ def two_tenants():
 
 def _paths(method: str, ids: dict[str, str]) -> list[str]:
     """Every route of the app for this method, with the ids filled in."""
-    values = {**ids, "filename": ids["image"], "user_id": "1", "tenant_id": "default", "token": "x", "join_code": "x"}
+    values = {**ids, "filename": ids["image"], "user_id": "1", "tenant_id": "default", "token": "x", "join_code": "x",
+              "key_id": "x"}
     paths = [path for path, methods in main.app.openapi()["paths"].items() if method.lower() in methods]
     return sorted(re.sub(r"\{(\w+)\}", lambda match: values[match.group(1)], path) for path in paths)
 

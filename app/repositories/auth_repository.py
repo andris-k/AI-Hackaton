@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from app.repositories.api_keys_repository import initialize_api_key_storage
 from app.repositories.audit_repository import initialize_audit_storage
 from app.db import (
     approve_user,
@@ -36,6 +37,7 @@ def initialize_tenant_storage() -> None:
     """Create or upgrade the active tenant's database."""
     initialize_database()
     initialize_audit_storage()
+    initialize_api_key_storage()
 
 
 def ensure_platform_accounts() -> None:

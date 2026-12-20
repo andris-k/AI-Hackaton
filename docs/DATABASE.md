@@ -8,7 +8,7 @@ The app stores each tenant's data in its own SQLite file, described below, plus 
 | Other tenants | `tenants/<tenant id>.db` in the same folder |
 | List of tenants | `tenants.db` in the same folder |
 | Images | `app/uploads/fixed-assets/`, or `UPLOADS_DIR/fixed-assets/`; other tenants `UPLOADS_DIR/tenants/<tenant id>/fixed-assets/` |
-| Schema code | `app/db.py`, plus `app/repositories/audit_repository.py` for `audit_events` |
+| Schema code | `app/db.py`, plus `app/repositories/audit_repository.py` for `audit_events` and `app/repositories/api_keys_repository.py` for `api_keys` |
 | Access | Raw `sqlite3` with parameterized SQL. No ORM |
 
 To back up the app, copy all the database files and the uploads folder.
@@ -150,9 +150,20 @@ erDiagram
         TEXT request_id
         TEXT details "JSON"
     }
+    api_keys {
+        TEXT id PK
+        TEXT name
+        TEXT access
+        TEXT key_hash UK
+        TEXT prefix
+        TEXT created_at
+        TEXT created_by
+        TEXT last_used_at
+        TEXT revoked_at
+    }
 ```
 
-`audit_events` has no foreign keys. It refers to records by `entity_type` and `entity_id`, so it keeps working after a record is deleted.
+`audit_events` has no foreign keys. It refers to records by `entity_type` and `entity_id`, so it keeps working after a record is deleted. `api_keys` has none either: `created_by` is the email of the administrator, kept as text.
 
 ### `users`
 
@@ -351,13 +362,28 @@ Who did what. Written through `audit()` in `app/logging_config.py`. See [Logging
 | `id` | INTEGER PK | Auto-increment. Newest events are listed first by `id` |
 | `created_at` | TEXT | ISO 8601 UTC, seconds precision. Indexed |
 | `event` | TEXT | E.g. `asset.deleted`, `auth.login_failed`. Indexed |
-| `actor` | TEXT | Email of the user, if any. Indexed |
-| `entity_type` | TEXT | `asset`, `category`, `location`, `responsible_person`, `inventory_session` or `user`, taken from the event prefix |
+| `actor` | TEXT | Email of the user, or `API key "<name>"` for changes made through the API. Indexed |
+| `entity_type` | TEXT | `asset`, `category`, `location`, `responsible_person`, `inventory_session`, `api_key` or `user`, taken from the event prefix |
 | `entity_id` | TEXT | ID of the affected record. Indexed together with `entity_type` |
 | `request_id` | TEXT | Matches the `X-Request-ID` header and the request's log lines |
 | `details` | TEXT | JSON object with the event's fields. Defaults to `{}` |
 
 When `AUDIT_RETENTION_DAYS` is set, events older than that are deleted at startup.
+
+### `api_keys`
+
+Keys for the public API (`app/repositories/api_keys_repository.py`). See [Public API](../README.md#public-api).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | UUID |
+| `name` | TEXT | Shown on the page and as the actor in the audit log. At most 100 characters |
+| `access` | TEXT | `read` or `write` |
+| `key_hash` | TEXT UNIQUE | SHA-256 of the secret part of the key. The key itself is shown once and never stored |
+| `prefix` | TEXT | The start of the key, `fais_<tenant id>.` and 4 characters, to tell keys apart |
+| `created_at`, `created_by` | TEXT | When, and the administrator's email |
+| `last_used_at` | TEXT | Updated at most once a minute |
+| `revoked_at` | TEXT | Set when revoked; a revoked key never works again. The row is kept |
 
 ## Logical deletion
 
@@ -390,7 +416,7 @@ There is no migration tool. On startup, `auth_service.initialize_defaults()` cre
    * rebuilds `fixed_asset_categories` without its old `UNIQUE(name)` constraint, which SQLite cannot drop in place (`_migrate_fixed_asset_categories_for_soft_delete`);
    * links assets and inventory sessions that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
    * creates a category for each free-text `fixed_assets.category` value and sets `category_id` where it is missing.
-2. `initialize_audit_storage()`. Creates `audit_events` and its indexes.
+2. `initialize_audit_storage()`. Creates `audit_events` and its indexes; `initialize_api_key_storage()` creates `api_keys`.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).
 4. `ensure_configured_admins()`. Makes the accounts in `ADMIN_EMAIL` / `ADMIN_EMAILS` active administrators.
 

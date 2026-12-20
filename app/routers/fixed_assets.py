@@ -26,9 +26,6 @@ from app.views.pages import (
 )
 
 router = APIRouter()
-_AUDITED_ASSET_FIELDS = (
-    "name", "category", "location", "quantity", "initial_value", "responsible_person", "registration_date",
-)
 _IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(png|jpg|jpeg|gif|webp)$")
 
 
@@ -554,7 +551,7 @@ def edit_fixed_asset_route(
         "asset.updated",
         asset_id=fixed_asset_id,
         name=updated["name"],
-        changes=diff_fields(fixed_asset, updated, _AUDITED_ASSET_FIELDS),
+        changes=diff_fields(fixed_asset, updated, assets_service.AUDITED_ASSET_FIELDS),
         image_replaced=bool(new_image_path),
     )
 

@@ -21,3 +21,6 @@ style-previews.html
 README.md
 Dockerfile
 .dockerignore
+
+# The phone app is built separately (Expo).
+mobile

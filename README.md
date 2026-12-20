@@ -213,6 +213,10 @@ After upgrading, every existing record gets the time of the upgrade as its `upda
 
 The code is in `app/api/`: a separate FastAPI app mounted at `/api/v1`, using the same repositories and services as the pages. Not in this version: images, creating and editing inventory sessions or taking assets out of them, and rate limits.
 
+## Phone app
+
+`mobile/` holds the phone app for counting: an Expo (React Native, TypeScript) app that signs users in with their own account and scans asset and location labels through the public API. See [mobile/README.md](mobile/README.md) to run it. After changing the API, run `python -m scripts.export_openapi` and `npm run api:types` in `mobile/`; a test fails until the app's copy of the API description is current.
+
 ## Database
 
 The app creates `app.db` automatically on startup, and a database like it for every other tenant. Each stores:
@@ -390,6 +394,7 @@ docker compose up -d
 | When | What |
 |---|---|
 | Every push and pull request | Install `requirements-dev.txt`, check that every module compiles, run the tests, build the Docker image |
+| Every push and pull request | Phone app (`mobile/`): `npm ci`, type-check and lint |
 | Push to `master` (a merged pull request) that passes | The same, then publish the image to `ghcr.io` as `latest` and `sha-<commit>` |
 
 A failing test stops the image from being built or published. Dependencies are pinned in `requirements.txt`, so CI, the image and local installs use the same versions; to upgrade one, change its version, run the tests and commit.

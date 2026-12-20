@@ -1,0 +1,54 @@
+Public API - ideas not done yet
+==============================
+
+Already in place (for reference): API keys with read/write access, fixed
+assets (list, get, create, update, delete, bulk upsert), categories,
+locations and responsible persons, sync (changed_since, include_deleted,
+external_id), inventory sessions (list, get, results, assets to count,
+counts, active location, start, complete, cancel).
+
+
+1. Inventory sessions
+---------------------
+- Create a session through the API (name, locations, assets to include).
+- Edit a session's details (name, notes, dates) while it is still open.
+- Add assets to a session and remove assets from it.
+- Results export in CSV / PDF through the API (same as the pages offer).
+
+
+2. Keys and protection
+----------------------
+- Rate limits per API key (e.g. requests per minute), with 429 responses
+  and Retry-After / X-RateLimit-* headers.
+- Key expiry: optional expiry date set by the admin, expired keys refused.
+- Key rotation: issue a new secret for a key without changing its name
+  and access, with a short overlap period.
+- Key usage on the API keys page: request counts, last error, not just
+  "last used".
+- Limit a key to certain IP addresses.
+- CORS settings so browser apps on other domains can call the API.
+
+
+3. More data through the API
+----------------------------
+- Fixed asset images: upload, download and delete.
+- QR codes / labels for an asset (PNG or PDF), as the pages print them.
+- Audit log: read the change history of an asset or the whole tenant.
+- Users and their roles (read only) so other systems can map people.
+
+
+4. Integration
+--------------
+- Webhooks: notify outside systems when assets change or a session is
+  completed (with signed payloads and retries).
+- Idempotency-Key header on POST requests so retries never create
+  duplicates.
+- ETag / If-Match on updates so two systems do not overwrite each other.
+
+
+5. For outside developers
+-------------------------
+- API changelog and a versioning policy (what may change in v1, how v2
+  would be introduced).
+- Ready-made examples (curl, Python, Power BI / Excel) in the README.
+- A downloadable OpenAPI file and a generated client library.

@@ -98,6 +98,8 @@ erDiagram
         TEXT image_path
         TEXT deleted_at
         TEXT location_id FK
+        TEXT external_id
+        TEXT updated_at
     }
     responsible_persons {
         TEXT id PK "UUID"
@@ -217,6 +219,7 @@ One-time password reset links.
 | `id` | TEXT PK | UUID |
 | `name` | TEXT | Required, max 100 characters |
 | `deleted_at` | TEXT | Set on logical delete, otherwise `NULL` |
+| `updated_at` | TEXT | When the row last changed. See [Change times](#change-times) |
 
 Category names are unique among categories that are not deleted, ignoring case. A partial unique index enforces this: `ux_fixed_asset_categories_active_name` on `lower(name) WHERE deleted_at IS NULL`. A deleted category's name can therefore be used again.
 
@@ -236,6 +239,8 @@ Category names are unique among categories that are not deleted, ignoring case. 
 | `image_path` | TEXT | Relative to the uploads folder, e.g. `fixed-assets/<uuid>.jpg`. Optional |
 | `deleted_at` | TEXT | Set on logical delete, otherwise `NULL`. Indexed |
 | `location_id` | TEXT | → `locations.id`. Optional. Indexed |
+| `external_id` | TEXT | Another system's id for the asset, set through the API, max 100 characters. Optional. Unique among assets that are not deleted (`ux_fixed_assets_active_external_id`). The pages show it but don't change it: `update_fixed_asset` keeps it unless `external_id` is passed |
+| `updated_at` | TEXT | When the row last changed. See [Change times](#change-times). Indexed |
 
 `import_fixed_assets` adds many assets in one transaction, all or none. It matches categories, locations and responsible persons by name, ignoring case, and creates the missing ones. The CSV file is read and every row is checked first (`app/services/asset_import_service.py`). Between the preview and the confirmation, the upload waits in the system temp folder (`asset-registry-imports`), not in the public uploads folder, and is deleted after an hour.
 
@@ -252,6 +257,7 @@ Where assets are kept, such as a room, building or site. Managed on the Location
 | `id` | TEXT PK | UUID |
 | `name` | TEXT | Required, max 100 characters |
 | `deleted_at` | TEXT | Set on logical delete, otherwise `NULL` |
+| `updated_at` | TEXT | When the row last changed. See [Change times](#change-times) |
 
 Like categories, names are unique among locations that are not deleted, ignoring case (`ux_locations_active_name` on `lower(name) WHERE deleted_at IS NULL`). Unlike categories, a location is optional on an asset.
 
@@ -266,6 +272,7 @@ The people responsible for fixed assets and inventory sessions. Managed on the R
 | `id` | TEXT PK | UUID |
 | `name` | TEXT | Required, max 100 characters |
 | `deleted_at` | TEXT | Set on logical delete, otherwise `NULL` |
+| `updated_at` | TEXT | When the row last changed. See [Change times](#change-times) |
 
 Names are unique among people who are not deleted, ignoring case and extra spaces. The app compares them in Python (`_person_key` in `app/db.py`), because SQLite's `lower()` only handles ASCII and would treat "Jānis" and "JĀNIS" as two people. `ux_responsible_persons_active_name` on `lower(name) WHERE deleted_at IS NULL` is a second guard.
 
@@ -396,6 +403,16 @@ Fixed assets, categories, locations and responsible persons are never removed fr
 
 Users and inventory sessions are deleted for real.
 
+## Change times
+
+`fixed_assets`, `fixed_asset_categories`, `locations` and `responsible_persons` have an `updated_at` column, so other systems can fetch only what changed (the API's `changed_since`). The format is `2026-12-20T18:04:05.123Z`: UTC with milliseconds, which sorts correctly as text. `change_time_text()` in `app/db.py` turns a Python time into it.
+
+Triggers set it, not the Python code, so every write counts, including the CSV import, scripts, and renames that update other rows:
+
+* `trg_<table>_inserted` and `trg_<table>_updated` set `updated_at` to the current time after an insert or update that doesn't set it itself. Their own update does set it, so they don't fire again. An update that changes nothing still counts as a change.
+* `trg_locations_renamed_touch_assets` changes the time of a location's assets when it is renamed, because the location's name is part of an asset in the API. Renaming a category or person already updates the copies of the name on the assets, which changes their time.
+* A logical delete is an update, so it changes the time too; `include_deleted` shows those rows.
+
 ## Conventions
 
 * **IDs.** Domain records (categories, locations, responsible persons, assets, inventory sessions) use UUID strings. Auth tables and `audit_events` use integer auto-increment IDs.
@@ -416,6 +433,8 @@ There is no migration tool. On startup, `auth_service.initialize_defaults()` cre
    * rebuilds `fixed_asset_categories` without its old `UNIQUE(name)` constraint, which SQLite cannot drop in place (`_migrate_fixed_asset_categories_for_soft_delete`);
    * links assets and inventory sessions that only have a responsible person's name to a person, creating the people from those names (`_link_responsible_persons`). Spellings that differ only in case or spacing become one person, with the most used spelling. People who are only on deleted assets are not created;
    * creates a category for each free-text `fixed_assets.category` value and sets `category_id` where it is missing.
+   * adds `fixed_assets.external_id` and its unique index;
+   * last, adds `updated_at` to the four tables in [Change times](#change-times), with their triggers and indexes (`_add_change_tracking`). Rows that have no time yet get the time of the migration. This runs after the migrations above because rebuilding a table drops its triggers.
 2. `initialize_audit_storage()`. Creates `audit_events` and its indexes; `initialize_api_key_storage()` creates `api_keys`.
 3. `ensure_default_user()`. Creates the demo or bootstrap admin account. See [Running in production](../README.md#running-in-production).
 4. `ensure_configured_admins()`. Makes the accounts in `ADMIN_EMAIL` / `ADMIN_EMAILS` active administrators.

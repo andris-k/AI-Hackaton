@@ -21,6 +21,24 @@ def _utc_now_text() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Change times, e.g. "2026-12-20T18:04:05.123Z": UTC, milliseconds, sortable as text.
+_NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+CHANGE_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+def change_time_text(moment: datetime) -> str:
+    """A time in the format of ``updated_at`` (milliseconds), for comparing with it."""
+    return moment.astimezone(timezone.utc).strftime(CHANGE_TIME_FORMAT)[:-4] + "Z"
+
+
+class DuplicateExternalIdError(ValueError):
+    """Another asset that is not deleted already has this external id."""
+
+    def __init__(self, existing_id: str) -> None:
+        super().__init__("Another fixed asset already has this external ID.")
+        self.existing_id = existing_id
+
+
 def get_connection() -> sqlite3.Connection:
     """Open the active tenant's database. Raises NoActiveTenantError without one."""
     tenant = tenancy.require()
@@ -193,6 +211,8 @@ def initialize_database() -> None:
                 deleted_at TEXT,
                 location_id TEXT REFERENCES locations(id),
                 responsible_person_id TEXT REFERENCES responsible_persons(id),
+                external_id TEXT CHECK (length(external_id) <= 100),
+                updated_at TEXT,
                 FOREIGN KEY (category_id) REFERENCES fixed_asset_categories(id)
             )
             """
@@ -223,6 +243,18 @@ def initialize_database() -> None:
             connection.execute(
                 "ALTER TABLE fixed_assets ADD COLUMN responsible_person_id TEXT REFERENCES responsible_persons(id)"
             )
+        if "external_id" not in columns:
+            connection.execute(
+                "ALTER TABLE fixed_assets ADD COLUMN external_id TEXT CHECK (length(external_id) <= 100)"
+            )
+        # Unique among assets that are not deleted, so a deleted asset's id can be reused.
+        connection.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_fixed_assets_active_external_id
+            ON fixed_assets(external_id)
+            WHERE external_id IS NOT NULL AND deleted_at IS NULL
+            """
+        )
         _link_responsible_persons(connection, "fixed_assets")
 
         connection.execute(
@@ -350,6 +382,58 @@ def initialize_database() -> None:
                 """,
                 (category_id, category_name),
             )
+
+        # Last: the migrations above may rebuild tables, which drops their triggers.
+        for table in CHANGE_TRACKED_TABLES:
+            _add_change_tracking(connection, table)
+        # An asset's location name is part of the asset, so renaming the location changes it.
+        # (Category and person renames already update the asset rows, which sets their time.)
+        connection.execute(
+            f"""
+            CREATE TRIGGER IF NOT EXISTS trg_locations_renamed_touch_assets
+            AFTER UPDATE OF name ON locations FOR EACH ROW WHEN NEW.name IS NOT OLD.name
+            BEGIN
+                UPDATE fixed_assets SET updated_at = {_NOW_SQL} WHERE location_id = NEW.id;
+            END
+            """
+        )
+
+
+CHANGE_TRACKED_TABLES = ("fixed_assets", "fixed_asset_categories", "locations", "responsible_persons")
+
+
+def _add_change_tracking(connection: sqlite3.Connection, table: str) -> None:
+    """Give ``table`` an ``updated_at`` column that triggers keep current.
+
+    Triggers, not the Python code, set it, so every change counts: the pages,
+    the API, the CSV import, renames that reach other rows, and scripts.
+    Existing rows get the time of the migration, since their real one is unknown.
+    """
+    columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+    if "updated_at" not in columns:
+        connection.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT")
+    connection.execute(f"UPDATE {table} SET updated_at = {_NOW_SQL} WHERE updated_at IS NULL")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_updated_at ON {table}(updated_at)")
+    connection.execute(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS trg_{table}_inserted AFTER INSERT ON {table}
+        FOR EACH ROW WHEN NEW.updated_at IS NULL
+        BEGIN
+            UPDATE {table} SET updated_at = {_NOW_SQL} WHERE id = NEW.id;
+        END
+        """
+    )
+    # Fires for any update that doesn't set updated_at itself; the update it
+    # makes does set it, so it doesn't fire again.
+    connection.execute(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS trg_{table}_updated AFTER UPDATE ON {table}
+        FOR EACH ROW WHEN NEW.updated_at IS OLD.updated_at
+        BEGIN
+            UPDATE {table} SET updated_at = {_NOW_SQL} WHERE id = NEW.id;
+        END
+        """
+    )
 
 
 def _migrate_fixed_asset_categories_for_soft_delete(connection: sqlite3.Connection) -> None:
@@ -1122,6 +1206,23 @@ def delete_fixed_asset_category(category_id: str) -> bool:
         return cursor.rowcount > 0
 
 
+def list_lookup_rows(table: str, *, include_deleted: bool = False, changed_since: str | None = None) -> list[sqlite3.Row]:
+    """Categories, locations or responsible persons with their change times, for
+    syncing. Deleted ones too with ``include_deleted``. Oldest change first."""
+    if table not in ("fixed_asset_categories", "locations", "responsible_persons"):
+        raise ValueError(f"Not a list table: {table}")
+    conditions = [] if include_deleted else ["deleted_at IS NULL"]
+    params: list[Any] = []
+    if changed_since:
+        conditions.append("updated_at >= ?")
+        params.append(changed_since)
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+    with db_session() as connection:
+        return connection.execute(
+            f"SELECT id, name, updated_at, deleted_at FROM {table}{where} ORDER BY updated_at ASC, id ASC", params
+        ).fetchall()
+
+
 # ---------------------------------------------------------------------------
 # Locations
 # ---------------------------------------------------------------------------
@@ -1382,6 +1483,136 @@ def _require_responsible_person(connection: sqlite3.Connection, person_id: str) 
     return str(row["name"])
 
 
+_FIXED_ASSET_SELECT = """
+    SELECT
+        fixed_assets.id,
+        fixed_assets.name,
+        COALESCE(fixed_asset_categories.name, fixed_assets.category) AS category,
+        fixed_assets.quantity,
+        fixed_assets.initial_value,
+        fixed_assets.responsible_person,
+        fixed_assets.responsible_person_id,
+        fixed_assets.registration_date,
+        fixed_assets.category_id,
+        fixed_assets.image_path,
+        fixed_assets.deleted_at,
+        fixed_assets.location_id,
+        locations.name AS location,
+        fixed_assets.external_id,
+        fixed_assets.updated_at
+    FROM fixed_assets
+    LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
+    LEFT JOIN locations ON locations.id = fixed_assets.location_id
+"""
+
+# Default for update_fixed_asset: leave the external id as it is (the pages don't edit it).
+KEEP_EXTERNAL_ID = object()
+
+
+def _fixed_asset_row(connection: sqlite3.Connection, fixed_asset_id: str) -> sqlite3.Row | None:
+    return connection.execute(f"{_FIXED_ASSET_SELECT} WHERE fixed_assets.id = ?", (fixed_asset_id,)).fetchone()
+
+
+def _active_asset_id_by_external_id(connection: sqlite3.Connection, external_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT id FROM fixed_assets WHERE external_id = ? AND deleted_at IS NULL", (external_id,)
+    ).fetchone()
+    return None if row is None else str(row["id"])
+
+
+def _require_category_name(connection: sqlite3.Connection, category_id: str) -> str:
+    row = connection.execute(
+        "SELECT name FROM fixed_asset_categories WHERE id = ? AND deleted_at IS NULL", (category_id,)
+    ).fetchone()
+    if row is None:
+        raise ValueError("Category not found.")
+    return str(row["name"])
+
+
+def _require_free_external_id(connection: sqlite3.Connection, external_id: str | None, own_id: str | None) -> None:
+    if external_id is None:
+        return
+    existing = _active_asset_id_by_external_id(connection, external_id)
+    if existing is not None and existing != own_id:
+        raise DuplicateExternalIdError(existing)
+
+
+def _insert_fixed_asset(
+    connection: sqlite3.Connection,
+    *,
+    name: str,
+    category_id: str,
+    quantity: int,
+    initial_value: float,
+    responsible_person_id: str,
+    registration_date: str,
+    image_path: str | None = None,
+    location_id: str | None = None,
+    external_id: str | None = None,
+) -> str:
+    """Insert an asset after checking what it refers to. Raises ValueError."""
+    _require_active_location(connection, location_id)
+    category_name = _require_category_name(connection, category_id)
+    person_name = _require_responsible_person(connection, responsible_person_id)
+    _require_free_external_id(connection, external_id, None)
+    fixed_asset_id = str(uuid.uuid4())
+    connection.execute(
+        """
+        INSERT INTO fixed_assets (
+            id, category_id, name, category, quantity, initial_value, responsible_person,
+            responsible_person_id, registration_date, image_path, location_id, external_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            fixed_asset_id, category_id, name, category_name, quantity, initial_value, person_name,
+            responsible_person_id, registration_date, image_path, location_id, external_id,
+        ),
+    )
+    return fixed_asset_id
+
+
+def _update_fixed_asset(
+    connection: sqlite3.Connection,
+    fixed_asset_id: str,
+    *,
+    name: str,
+    category_id: str,
+    quantity: int,
+    initial_value: float,
+    responsible_person_id: str,
+    registration_date: str,
+    image_path: str | None = None,
+    location_id: str | None = None,
+    external_id: object = KEEP_EXTERNAL_ID,
+) -> None:
+    """Update an asset that is not deleted after checking what it refers to. Raises ValueError."""
+    current = connection.execute(
+        "SELECT location_id FROM fixed_assets WHERE id = ?",
+        (fixed_asset_id,),
+    ).fetchone()
+    # An asset may keep a location it already has; a new one must exist.
+    if current is None or current["location_id"] != location_id:
+        _require_active_location(connection, location_id)
+    category_name = _require_category_name(connection, category_id)
+    person_name = _require_responsible_person(connection, responsible_person_id)
+    assignments = """
+        name = ?, category_id = ?, category = ?, quantity = ?, initial_value = ?, responsible_person = ?,
+        responsible_person_id = ?, registration_date = ?, image_path = ?, location_id = ?
+    """
+    values: list[Any] = [
+        name, category_id, category_name, quantity, initial_value, person_name,
+        responsible_person_id, registration_date, image_path, location_id,
+    ]
+    if external_id is not KEEP_EXTERNAL_ID:
+        _require_free_external_id(connection, external_id, fixed_asset_id)  # type: ignore[arg-type]
+        assignments += ", external_id = ?"
+        values.append(external_id)
+    connection.execute(
+        f"UPDATE fixed_assets SET {assignments} WHERE id = ? AND deleted_at IS NULL",
+        (*values, fixed_asset_id),
+    )
+
+
 def create_fixed_asset(
     name: str,
     category_id: str,
@@ -1391,100 +1622,27 @@ def create_fixed_asset(
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
+    external_id: str | None = None,
 ) -> sqlite3.Row:
-    fixed_asset_id = str(uuid.uuid4())
     with db_session() as connection:
-        _require_active_location(connection, location_id)
-        category = connection.execute(
-            "SELECT name FROM fixed_asset_categories WHERE id = ? AND deleted_at IS NULL",
-            (category_id,),
-        ).fetchone()
-        if category is None:
-            raise ValueError("Category not found.")
-        person_name = _require_responsible_person(connection, responsible_person_id)
-
-        connection.execute(
-            """
-            INSERT INTO fixed_assets (
-                id,
-                category_id,
-                name,
-                category,
-                quantity,
-                initial_value,
-                responsible_person,
-                responsible_person_id,
-                registration_date,
-                image_path,
-                location_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                fixed_asset_id,
-                category_id,
-                name,
-                category["name"],
-                quantity,
-                initial_value,
-                person_name,
-                responsible_person_id,
-                registration_date,
-                image_path,
-                location_id,
-            ),
+        fixed_asset_id = _insert_fixed_asset(
+            connection,
+            name=name,
+            category_id=category_id,
+            quantity=quantity,
+            initial_value=initial_value,
+            responsible_person_id=responsible_person_id,
+            registration_date=registration_date,
+            image_path=image_path,
+            location_id=location_id,
+            external_id=external_id,
         )
-        cursor = connection.execute(
-            """
-            SELECT
-                fixed_assets.id,
-                fixed_assets.name,
-                COALESCE(fixed_asset_categories.name, fixed_assets.category) AS category,
-                fixed_assets.quantity,
-                fixed_assets.initial_value,
-                fixed_assets.responsible_person,
-                fixed_assets.responsible_person_id,
-                fixed_assets.registration_date,
-                fixed_assets.category_id,
-                fixed_assets.image_path,
-                fixed_assets.deleted_at,
-                fixed_assets.location_id,
-                locations.name AS location
-            FROM fixed_assets
-            LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
-            LEFT JOIN locations ON locations.id = fixed_assets.location_id
-            WHERE fixed_assets.id = ?
-            """,
-            (fixed_asset_id,),
-        )
-        return cursor.fetchone()
+        return _fixed_asset_row(connection, fixed_asset_id)
 
 
 def get_fixed_asset_by_id(fixed_asset_id: str) -> sqlite3.Row | None:
     with db_session() as connection:
-        cursor = connection.execute(
-            """
-            SELECT
-                fixed_assets.id,
-                fixed_assets.name,
-                COALESCE(fixed_asset_categories.name, fixed_assets.category) AS category,
-                fixed_assets.quantity,
-                fixed_assets.initial_value,
-                fixed_assets.responsible_person,
-                fixed_assets.responsible_person_id,
-                fixed_assets.registration_date,
-                fixed_assets.category_id,
-                fixed_assets.image_path,
-                fixed_assets.deleted_at,
-                fixed_assets.location_id,
-                locations.name AS location
-            FROM fixed_assets
-            LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
-            LEFT JOIN locations ON locations.id = fixed_assets.location_id
-            WHERE fixed_assets.id = ?
-            """,
-            (fixed_asset_id,),
-        )
-        return cursor.fetchone()
+        return _fixed_asset_row(connection, fixed_asset_id)
 
 
 def update_fixed_asset(
@@ -1497,77 +1655,55 @@ def update_fixed_asset(
     registration_date: str,
     image_path: str | None = None,
     location_id: str | None = None,
+    external_id: object = KEEP_EXTERNAL_ID,
 ) -> sqlite3.Row | None:
     with db_session() as connection:
-        current = connection.execute(
-            "SELECT location_id FROM fixed_assets WHERE id = ?",
-            (fixed_asset_id,),
-        ).fetchone()
-        # An asset may keep a location it already has; a new one must exist.
-        if current is None or current["location_id"] != location_id:
-            _require_active_location(connection, location_id)
-        category = connection.execute(
-            "SELECT name FROM fixed_asset_categories WHERE id = ? AND deleted_at IS NULL",
-            (category_id,),
-        ).fetchone()
-        if category is None:
-            raise ValueError("Category not found.")
-        person_name = _require_responsible_person(connection, responsible_person_id)
+        _update_fixed_asset(
+            connection,
+            fixed_asset_id,
+            name=name,
+            category_id=category_id,
+            quantity=quantity,
+            initial_value=initial_value,
+            responsible_person_id=responsible_person_id,
+            registration_date=registration_date,
+            image_path=image_path,
+            location_id=location_id,
+            external_id=external_id,
+        )
+        return _fixed_asset_row(connection, fixed_asset_id)
 
-        connection.execute(
-            """
-            UPDATE fixed_assets
-            SET
-                name = ?,
-                category_id = ?,
-                category = ?,
-                quantity = ?,
-                initial_value = ?,
-                responsible_person = ?,
-                responsible_person_id = ?,
-                registration_date = ?,
-                image_path = ?,
-                location_id = ?
-            WHERE id = ? AND deleted_at IS NULL
-            """,
-            (
-                name,
-                category_id,
-                category["name"],
-                quantity,
-                initial_value,
-                person_name,
-                responsible_person_id,
-                registration_date,
-                image_path,
-                location_id,
-                fixed_asset_id,
-            ),
-        )
-        cursor = connection.execute(
-            """
-            SELECT
-                fixed_assets.id,
-                fixed_assets.name,
-                COALESCE(fixed_asset_categories.name, fixed_assets.category) AS category,
-                fixed_assets.quantity,
-                fixed_assets.initial_value,
-                fixed_assets.responsible_person,
-                fixed_assets.responsible_person_id,
-                fixed_assets.registration_date,
-                fixed_assets.category_id,
-                fixed_assets.image_path,
-                fixed_assets.deleted_at,
-                fixed_assets.location_id,
-                locations.name AS location
-            FROM fixed_assets
-            LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
-            LEFT JOIN locations ON locations.id = fixed_assets.location_id
-            WHERE fixed_assets.id = ?
-            """,
-            (fixed_asset_id,),
-        )
-        return cursor.fetchone()
+
+def upsert_fixed_assets(items: Sequence[Mapping[str, Any]]) -> list[tuple[sqlite3.Row | None, sqlite3.Row]]:
+    """Create or update many assets in one transaction: all of them or none.
+
+    An item whose ``external_id`` belongs to an asset that is not deleted
+    updates that asset (keeping its image); any other item creates one.
+    Returns (the asset before, the asset after) per item, in order; "before"
+    is None for a created asset. Raises ValueError for the first invalid item,
+    with its position in ``index``.
+    """
+    results: list[tuple[sqlite3.Row | None, sqlite3.Row]] = []
+    with db_session() as connection:
+        for index, item in enumerate(items):
+            fields = dict(item)
+            try:
+                existing_id = (
+                    _active_asset_id_by_external_id(connection, fields["external_id"])
+                    if fields.get("external_id") else None
+                )
+                if existing_id is None:
+                    fixed_asset_id = _insert_fixed_asset(connection, **fields)
+                    before = None
+                else:
+                    before = _fixed_asset_row(connection, existing_id)
+                    fixed_asset_id = existing_id
+                    _update_fixed_asset(connection, existing_id, image_path=before["image_path"], **fields)
+            except ValueError as error:
+                error.index = index  # type: ignore[attr-defined]
+                raise
+            results.append((before, _fixed_asset_row(connection, fixed_asset_id)))
+    return results
 
 
 def delete_fixed_asset(fixed_asset_id: str) -> bool:
@@ -1599,9 +1735,17 @@ def _filter_values(filters: dict[str, Any], key: str) -> list[str]:
 
 
 def _fixed_assets_filter_clause(filters: dict[str, Any] | None = None) -> tuple[str, list[Any]]:
-    conditions: list[str] = ["fixed_assets.deleted_at IS NULL"]
-    params: list[Any] = []
     filters = filters or {}
+    conditions: list[str] = [] if filters.get("include_deleted") else ["fixed_assets.deleted_at IS NULL"]
+    params: list[Any] = []
+
+    if filters.get("changed_since"):
+        conditions.append("fixed_assets.updated_at >= ?")
+        params.append(filters["changed_since"])
+
+    if filters.get("external_id"):
+        conditions.append("fixed_assets.external_id = ?")
+        params.append(filters["external_id"])
 
     if filters.get("name"):
         conditions.append("lower(fixed_assets.name) LIKE lower(?)")
@@ -1661,7 +1805,15 @@ def _fixed_assets_filter_clause(filters: dict[str, Any] | None = None) -> tuple[
         conditions.append("fixed_assets.registration_date <= ?")
         params.append(filters["registration_date_to"])
 
-    return " WHERE " + " AND ".join(conditions), params
+    return (" WHERE " + " AND ".join(conditions)) if conditions else "", params
+
+
+def _fixed_assets_order(filters: dict[str, Any] | None) -> str:
+    """Newest registration first; when syncing changes, oldest change first, so a
+    client can page through and keep the last ``updated_at`` it received."""
+    if (filters or {}).get("changed_since"):
+        return "fixed_assets.updated_at ASC, fixed_assets.id ASC"
+    return "fixed_assets.registration_date DESC, fixed_assets.name ASC"
 
 
 def count_fixed_assets(filters: dict[str, Any] | None = None) -> int:
@@ -1704,12 +1856,14 @@ def list_fixed_assets(
                     fixed_assets.image_path,
                     fixed_assets.deleted_at,
                     fixed_assets.location_id,
-                    locations.name AS location
+                    locations.name AS location,
+                    fixed_assets.external_id,
+                    fixed_assets.updated_at
                 FROM fixed_assets
                 LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
                 LEFT JOIN locations ON locations.id = fixed_assets.location_id
                 {where_clause}
-                ORDER BY fixed_assets.registration_date DESC, fixed_assets.name ASC
+                ORDER BY {_fixed_assets_order(filters)}
                 """,
                 params,
             )
@@ -1732,12 +1886,14 @@ def list_fixed_assets(
                 fixed_assets.image_path,
                 fixed_assets.deleted_at,
                 fixed_assets.location_id,
-                locations.name AS location
+                locations.name AS location,
+                fixed_assets.external_id,
+                fixed_assets.updated_at
             FROM fixed_assets
             LEFT JOIN fixed_asset_categories ON fixed_asset_categories.id = fixed_assets.category_id
             LEFT JOIN locations ON locations.id = fixed_assets.location_id
             {where_clause}
-            ORDER BY fixed_assets.registration_date DESC, fixed_assets.name ASC
+            ORDER BY {_fixed_assets_order(filters)}
             LIMIT ? OFFSET ?
             """,
             paged_params,

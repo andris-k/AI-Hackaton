@@ -94,6 +94,10 @@
                 <dd>{% if fixed_asset.responsible_person %}<a href="{{ person_assets_href }}" title="All assets of this person">{{ fixed_asset.responsible_person }}</a>{% else %}—{% endif %}</dd>
                 <dt>Registration date</dt>
                 <dd>{{ fixed_asset.registration_date }}</dd>
+                {% if fixed_asset.external_id %}
+                <dt>External ID</dt>
+                <dd><span class="mono" title="Set by another system through the API">{{ fixed_asset.external_id }}</span></dd>
+                {% endif %}
             </dl>
         </section>
 

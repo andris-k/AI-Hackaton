@@ -21,6 +21,7 @@ import pytest
 from app import db, main, tenancy
 from app.repositories import audit_repository, tenants_repository
 from app.services import api_keys_service, auth_service, tenant_service
+from app.services import session_results_service as results_svc
 from tests.helpers import person_id
 
 ADMIN = "admin@example.com"
@@ -557,3 +558,131 @@ def test_older_databases_get_change_times_and_external_ids(tmp_path, monkeypatch
         db.update_fixed_asset_category(category, "Computers")
         assert db.get_fixed_asset_by_id(asset)["updated_at"] > row["updated_at"]
         assert all(r["updated_at"] for r in db.list_lookup_rows("fixed_asset_categories"))
+
+
+# ---------------------------------------------------------------------------
+# Counting
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def counting(key, refs) -> dict[str, Any]:
+    """A New session with two assets at the Riga office, and a third asset elsewhere."""
+    store = call("POST", "/api/v1/locations", key, {"name": "Store"}).json()["id"]
+    laptop = _asset(key, refs, name="Laptop", quantity=2)
+    chair = _asset(key, refs, name="Chair", quantity=1)
+    desk = _asset(key, {**refs, "location_id": store}, name="Desk", quantity=1)
+    with tenancy.use(tenancy.require()):
+        session_id = db.create_inventory_session(
+            "2026-06-01", "2026-06-30", refs["responsible_person_id"],
+            [(laptop["id"], 0), (chair["id"], 0)], None, "", None,
+        )["id"]
+    return {"session": session_id, "laptop": laptop, "chair": chair, "desk": desk, "store": store, **refs}
+
+
+def _count(key: str, session_id: str, **body: Any) -> Reply:
+    return call("POST", f"/api/v1/inventory-sessions/{session_id}/counts", key, body)
+
+
+def test_count_a_session_from_start_to_finish(key, counting) -> None:
+    session_id, laptop = counting["session"], counting["laptop"]
+    base = f"/api/v1/inventory-sessions/{session_id}"
+    assert _count(key, session_id, code=laptop["id"]).json()["error"]["code"] == "session_not_active"
+
+    assert call("POST", f"{base}/start", key).json()["status"] == "Active"
+    located = call("PUT", f"{base}/active-location", key, {"location_id": counting["location_id"]}).json()
+    assert located["location"]["name"] == "Riga office"
+
+    items = call("GET", f"{base}/assets", key).json()["items"]
+    assert [(a["name"], a["registered_here"], a["status"], a["expected"]) for a in items] == [
+        ("Chair", True, "notcounted", 1), ("Laptop", True, "notcounted", 2)]
+
+    # Scanning the label adds one; the short id works too; a quantity sets it.
+    first = _count(key, session_id, code=f"https://assets.example.com/fixed-assets/id/{laptop['id']}").json()
+    assert (first["result"], first["asset"]["counted"], first["asset"]["status"]) == ("counted", 1, "missing")
+    second = _count(key, session_id, code=laptop["id"][:8]).json()
+    assert (second["asset"]["counted_here"], second["asset"]["status"]) == (2, "matched")
+    assert _count(key, session_id, code=laptop["id"], quantity=3).json()["asset"]["status"] == "extra"
+    assert _count(key, session_id, code=laptop["id"], delta=-1).json()["asset"]["counted"] == 2
+
+    marked = _count(key, session_id, code=counting["chair"]["id"], not_found=True).json()
+    assert (marked["asset"]["counted"], marked["asset"]["status"]) == (0, "notfound")
+
+    # An asset from another location is added where it was found.
+    found = _count(key, session_id, code=counting["desk"]["id"]).json()
+    assert (found["result"], found["found_elsewhere"], found["asset"]["counted_here"]) == ("added", True, 1)
+    assert found["asset"]["counts"] == [{"location": {"id": counting["location_id"], "name": "Riga office"}, "quantity": 1}]
+
+    completed = call("POST", f"{base}/complete", key, {"reason": "All rooms checked"}).json()
+    assert completed["status"] == "Completed"
+    assert _count(key, session_id, code=laptop["id"]).status == 409
+
+    summary = call("GET", f"{base}/results", key).json()["summary"]
+    assert summary == {"assets": 3, "matched": 2, "missing": 0, "extra": 0, "not_found": 1, "not_counted": 0}
+    # The register keeps its quantities.
+    assert call("GET", f"/api/v1/fixed-assets/{laptop['id']}", key).json()["quantity"] == 2
+
+
+def test_counting_is_audited_under_the_key(key, counting) -> None:
+    session_id = counting["session"]
+    base = f"/api/v1/inventory-sessions/{session_id}"
+    call("POST", f"{base}/start", key)
+    _count(key, session_id, code=counting["laptop"]["id"])
+    call("POST", f"{base}/complete", key, {"reason": "Done"})
+
+    with tenancy.use(tenancy.require()):
+        events = audit_repository.list_entity_events("inventory_session", session_id)
+        timeline = results_svc.build_results(db.get_inventory_session_by_id(session_id))["timeline"]
+    assert [(e["event"], e["actor"]) for e in events] == [
+        ("inventory_session.completed", 'API key "ERP"'),
+        ("inventory_session.count_changed", 'API key "ERP"'),
+        ("inventory_session.started", 'API key "ERP"'),
+    ]
+    details = {entry["what"]: entry["detail"] for entry in timeline}
+    assert details["Started"] == 'by API key "ERP"'
+    assert details["Completed"].startswith('by API key "ERP"')
+
+
+@pytest.mark.parametrize(("body", "status", "code"), [
+    ({"code": "no-such-asset"}, 422, "asset_not_found"),
+    ({"code": "00000000-0000-0000-0000-000000000000"}, 422, "asset_not_found"),
+    ({"code": "x", "delta": 1, "quantity": 2}, 422, "invalid_request"),
+    ({"code": "x", "delta": 0}, 422, "invalid_request"),
+    ({"code": "x", "quantity": -1}, 422, "invalid_request"),
+    ({"code": ""}, 422, "invalid_request"),
+])
+def test_count_errors(key, counting, body, status, code) -> None:
+    call("POST", f"/api/v1/inventory-sessions/{counting['session']}/start", key)
+    reply = _count(key, counting["session"], **body)
+    assert (reply.status, reply.json()["error"]["code"]) == (status, code)
+
+
+def test_count_errors_about_the_session_and_its_assets(key, counting) -> None:
+    session_id = counting["session"]
+    call("POST", f"/api/v1/inventory-sessions/{session_id}/start", key)
+    assert _count(key, session_id, code=counting["desk"]["id"], delta=-1).json()["error"]["code"] == "not_in_session"
+    assert _count(key, session_id, code=counting["laptop"]["id"], delta=-1).json()["error"]["code"] == "nothing_counted_here"
+    call("DELETE", f"/api/v1/fixed-assets/{counting['desk']['id']}", key)
+    assert _count(key, session_id, code=counting["desk"]["id"]).json()["error"]["code"] == "asset_deleted"
+    assert _count(key, "missing", code=counting["laptop"]["id"]).status == 404
+    assert _count(_key("read", "BI"), session_id, code=counting["laptop"]["id"]).status == 403
+
+
+def test_status_changes_follow_the_rules(key, counting) -> None:
+    base = f"/api/v1/inventory-sessions/{counting['session']}"
+    reply = call("POST", f"{base}/complete", key, {"reason": "Too early"})
+    assert (reply.status, reply.json()["error"]["code"]) == (409, "invalid_transition")
+    assert call("POST", f"{base}/cancel", key, {}).status == 422
+    assert call("POST", f"{base}/cancel", key, {"reason": " "}).status == 409  # blank after trimming
+    assert call("POST", f"{base}/cancel", key, {"reason": "Wrong dates"}).json()["status"] == "Cancelled"
+    assert call("POST", f"{base}/start", key).status == 409
+    assert call("PUT", f"{base}/active-location", key, {"location_id": None}).json()["error"]["code"] == "session_closed"
+    assert call("POST", "/api/v1/inventory-sessions/missing/start", key).status == 404
+
+
+def test_active_location_must_exist(key, counting) -> None:
+    base = f"/api/v1/inventory-sessions/{counting['session']}"
+    reply = call("PUT", f"{base}/active-location", key, {"location_id": "missing"})
+    assert (reply.status, reply.json()["error"]["details"][0]["field"]) == (422, "location_id")
+    assert call("PUT", f"{base}/active-location", key, {"location_id": counting["store"]}).json()["location"]["name"] == "Store"
+    assert call("PUT", f"{base}/active-location", key, {"location_id": None}).json()["location"] is None

@@ -190,8 +190,10 @@ curl -H "Authorization: Bearer fais_..." https://assets.example.com/api/v1/fixed
 |---|---|---|
 | `/fixed-assets` | list with the same filters as the page, paged (`page`, `page_size` up to 500); one asset | create, update the fields sent (`PATCH`), delete; `/bulk`: create or update up to 1000 at once |
 | `/categories`, `/locations`, `/responsible-persons` | list with usage counts; one item | create, rename (`PATCH`), delete when unused |
-| `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset | — |
+| `/inventory-sessions` | list (filter by status and dates); one session; `/{id}/results`, the counted, expected and difference per asset; `/{id}/assets`, what to count, with counts at the active location | `/{id}/counts`: count an asset by its id, label or short id (add, set, or mark not found); `/{id}/active-location`; `/{id}/start`, `/complete`, `/cancel` |
 | `/me` | the key's name, access and organization | — |
+
+Counting follows the counting page: counts are recorded at the session's active location, an asset that isn't in the session yet is added when it is counted, and the session must be Active. Completing a session never changes asset quantities in the register.
 
 The API follows the pages' rules: the same validation, names unique ignoring case, deleted assets kept for the sessions they were in, and lists that are still in use can't be deleted. Changes made with a key appear in the audit log under the key's name, e.g. `API key "Accounting system"`. Errors are JSON, `{"error": {"code": ..., "message": ..., "details": [...]}}`, with `401` for a missing or invalid key, `403` for a read-only key that tries to change data, `404`, `409` for a name that is taken or a record in use, and `422` for an invalid request.
 
@@ -204,7 +206,7 @@ The API follows the pages' rules: the same validation, names unique ignoring cas
 
 After upgrading, every existing record gets the time of the upgrade as its `updated_at`, so the first sync after it returns everything.
 
-The code is in `app/api/`: a separate FastAPI app mounted at `/api/v1`, using the same repositories and services as the pages. Not in this version: images, inventory session changes and counting, and rate limits.
+The code is in `app/api/`: a separate FastAPI app mounted at `/api/v1`, using the same repositories and services as the pages. Not in this version: images, creating and editing inventory sessions or taking assets out of them, and rate limits.
 
 ## Database
 

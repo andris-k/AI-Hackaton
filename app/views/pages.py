@@ -72,7 +72,7 @@ _HEAD = """
 
 _BRAND = """
                 <img class="brand-mark" src="/static/favicon.svg" alt="" width="28" height="28" />
-                <span class="brand-text"><strong>Asset Registry</strong><span>{subtitle}</span></span>
+                <span class="brand-text"><strong>{app_name}</strong><span>{subtitle}</span></span>
 """
 
 
@@ -96,7 +96,7 @@ def _render_nav(current_email: str, active_nav: str | None) -> str:
     if tenant_service.is_platform_admin(current_email):
         admin_links += _nav_link("tenants", "Tenants", "/tenants", active_nav)
     tenant = tenancy.current()
-    brand = _BRAND.format(subtitle=escape(tenant.name if tenant else ""))
+    brand = _BRAND.format(app_name=escape(config.APP_NAME), subtitle=escape(tenant.name if tenant else ""))
     links = (
         f'<p class="nav-section">Workspace</p>{workspace_links}'
         f'<p class="nav-section nav-section-divider">Administration</p>{admin_links}'
@@ -105,7 +105,7 @@ def _render_nav(current_email: str, active_nav: str | None) -> str:
     email = escape(current_email)
     return f"""
             <nav class="app-nav" aria-label="Main">
-                <a class="brand" href="/dashboard">{brand}</a>
+                <a class="brand" href="/dashboard" aria-label="{escape(config.APP_NAME)}">{brand}</a>
                 {links}
                 <span class="nav-spacer"></span>
                 <div class="nav-user">
@@ -138,7 +138,7 @@ def render_page(
     split-screen auth layout with ``heading`` and ``subtitle`` above the content.
     """
     message_block = f'<p class="message {message_kind}">{escape(message)}</p>' if message else ""
-    head = _HEAD.format(stylesheet_url=stylesheet_url(), title=escape(page_title))
+    head = _HEAD.format(stylesheet_url=stylesheet_url(), title=escape(f"{page_title} · {config.APP_NAME}"))
 
     if current_email:
         # Pages with their own header may add classes to it, so only the start is compared.
@@ -168,7 +168,7 @@ def render_page(
         body = f"""
         <div class="auth-shell">
             <aside class="auth-aside">
-                <a class="brand" href="/">{_BRAND.format(subtitle="AI Hackaton")}</a>
+                <a class="brand" href="/" aria-label="{escape(config.APP_NAME)}">{_BRAND.format(app_name=escape(config.APP_NAME), subtitle="")}</a>
                 <div>
                     <h2>Every asset, its owner and its value in one register.</h2>
                     <p>Register fixed assets, organise them by category and run inventory sessions to check what is really on hand.</p>
@@ -182,7 +182,7 @@ def render_page(
             </aside>
             <main class="auth-main">
                 <div class="auth-card" style="--card-width: max({width}, 400px);">
-                    <p class="eyebrow">Asset Registry</p>
+                    <p class="eyebrow">{escape(config.APP_NAME)}</p>
                     <h1>{escape(heading)}</h1>
                     <p class="subtitle">{escape(subtitle)}</p>
                     {message_block}
@@ -210,7 +210,7 @@ def render_login_page(error: str | None = None, email: str = "", *, notice: str 
         password_reset_available=config.password_reset_available(),
     )
     return render_page(
-        "AI Hackaton Login",
+        "Login",
         "Log in",
         "Enter your email and password to access the system.",
         content,
@@ -225,7 +225,7 @@ def render_register_page(
     """With a tenant's name and code from its join link, or asking for the code."""
     content = _render_template("register_page.html", email=email, join_code=join_code, tenant_name=tenant_name)
     return render_page(
-        "AI Hackaton Registration",
+        "Registration",
         f"Join {tenant_name}" if tenant_name else "Create account",
         "Request an account. An administrator approves new accounts before they can be used.",
         content,
@@ -259,7 +259,7 @@ def render_forgot_password_page(
     else:
         message, message_kind = None, "info"
     return render_page(
-        "AI Hackaton Password Reset",
+        "Password Reset",
         "Reset password",
         "Request a reset link for an existing account.",
         content,
@@ -271,7 +271,7 @@ def render_forgot_password_page(
 def render_reset_password_page(token: str, error: str | None = None) -> HTMLResponse:
     content = _render_template("reset_password_page.html", token=token)
     return render_page(
-        "AI Hackaton Reset Password",
+        "Reset Password",
         "Set a new password",
         "Use the reset token to choose a new password.",
         content,
@@ -295,7 +295,7 @@ def render_dashboard_page(
         **dashboard_service.build_dashboard(user_email),
     )
     return render_page(
-        "AI Hackaton Dashboard",
+        "Dashboard",
         "Dashboard",
         "Protected workspace for authenticated users.",
         content,
@@ -312,7 +312,7 @@ def render_analytics_page(current_email: str, measure: str = "value") -> HTMLRes
 
     content = _render_template("analytics_page.html", is_admin=audit_view.is_admin(current_email), **dashboard_service.build_analytics(measure))
     return render_page(
-        "AI Hackaton Analytics",
+        "Analytics",
         "Analytics",
         "The asset register in numbers.",
         content,
@@ -353,7 +353,7 @@ def render_users_page(
         deactivated=[row for row in rows if row["deactivated_at"]],
     )
     return render_page(
-        "AI Hackaton Users",
+        "Users",
         "Users",
         "List of registered users in the system.",
         table,
@@ -377,7 +377,7 @@ def render_organization_page(
         "organization_page.html", name=tenancy.require().name if name is None else name, join_link=join_link
     )
     return render_page(
-        "AI Hackaton Organization",
+        "Organization",
         "Organization",
         "Settings for your organization.",
         content,
@@ -416,7 +416,7 @@ def render_tenants_page(
         ],
     )
     return render_page(
-        "AI Hackaton Tenants",
+        "Tenants",
         "Tenants",
         "Organizations using this service.",
         content,
@@ -433,7 +433,7 @@ def render_edit_tenant_page(
 ) -> HTMLResponse:
     content = _render_template("tenant_edit_page.html", tenant={"id": tenant["id"], "name": tenant["name"]})
     return render_page(
-        "AI Hackaton Rename Tenant",
+        "Rename Tenant",
         "Rename tenant",
         "Change an organization's name.",
         content,
@@ -571,7 +571,7 @@ def render_fixed_assets_page(
         next_page_href=page_link(next_page) if page < total_pages else None,
     )
     return render_page(
-        "AI Hackaton Fixed Assets",
+        "Fixed Assets",
         "Fixed Assets",
         "Create and view fixed assets.",
         content,
@@ -645,7 +645,7 @@ def render_fixed_asset_details_page(
         back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
-        "AI Hackaton Fixed Asset Details",
+        "Fixed Asset Details",
         "Fixed Asset Details",
         "Detailed view of a fixed asset.",
         content,
@@ -711,7 +711,7 @@ def render_edit_fixed_asset_page(
         back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
-        "AI Hackaton Edit Fixed Asset",
+        "Edit Fixed Asset",
         "Edit Fixed Asset",
         "Update fixed asset details.",
         content,
@@ -772,7 +772,7 @@ def render_add_fixed_asset_page(
         back_href=_assets_list_href(filters, page_size, page),
     )
     return render_page(
-        "AI Hackaton Add Fixed Asset",
+        "Add Fixed Asset",
         "Add Fixed Asset",
         "Create a new fixed asset in the system.",
         content,
@@ -804,7 +804,7 @@ def render_fixed_asset_categories_page(
         ],
     )
     return render_page(
-        "AI Hackaton Fixed Asset Categories",
+        "Fixed Asset Categories",
         "Fixed Asset Categories",
         "Create and manage fixed asset categories.",
         content,
@@ -832,7 +832,7 @@ def render_edit_fixed_asset_category_page(
         },
     )
     return render_page(
-        "AI Hackaton Edit Fixed Asset Category",
+        "Edit Fixed Asset Category",
         "Edit Fixed Asset Category",
         "Update fixed asset category name.",
         content,
@@ -873,7 +873,7 @@ def render_fixed_asset_import_page(
         imported=imported,
     )
     return render_page(
-        "AI Hackaton Import Fixed Assets",
+        "Import Fixed Assets",
         "Import fixed assets",
         "Add many fixed assets from a CSV file.",
         content,
@@ -905,7 +905,7 @@ def render_locations_page(
         ],
     )
     return render_page(
-        "AI Hackaton Locations",
+        "Locations",
         "Locations",
         "Create and manage asset locations.",
         content,
@@ -929,7 +929,7 @@ def render_edit_location_page(
         location={"id": str(location["id"]), "name": str(location["name"])},
     )
     return render_page(
-        "AI Hackaton Edit Location",
+        "Edit Location",
         "Edit Location",
         "Update location name.",
         content,
@@ -962,7 +962,7 @@ def render_responsible_persons_page(
         ],
     )
     return render_page(
-        "AI Hackaton Responsible Persons",
+        "Responsible Persons",
         "Responsible Persons",
         "Create and manage the people responsible for assets.",
         content,
@@ -986,7 +986,7 @@ def render_edit_responsible_person_page(
         person={"id": str(person["id"]), "name": str(person["name"])},
     )
     return render_page(
-        "AI Hackaton Edit Responsible Person",
+        "Edit Responsible Person",
         "Edit Responsible Person",
         "Update responsible person name.",
         content,
@@ -1058,7 +1058,7 @@ def render_inventory_sessions_page(
         ),
     )
     return render_page(
-        "AI Hackaton Inventory Sessions",
+        "Inventory Sessions",
         "Inventory Sessions",
         "Manage inventory sessions.",
         content,
@@ -1090,7 +1090,7 @@ def render_add_inventory_session_page(
         persons=_person_choices(),
     )
     return render_page(
-        "AI Hackaton New Inventory Session",
+        "New Inventory Session",
         "New Inventory Session",
         "Create a new inventory session.",
         content,
@@ -1117,7 +1117,7 @@ def render_inventory_session_details_page(
         linked_assets=linked_assets,
     )
     return render_page(
-        "AI Hackaton Inventory Session",
+        "Inventory Session",
         "Inventory Session",
         "View inventory session details.",
         content,
@@ -1149,7 +1149,7 @@ def render_inventory_session_results_page(
         is_admin=audit_view.is_admin(current_email),
     )
     return render_page(
-        "AI Hackaton Inventory Results",
+        "Inventory Results",
         "Inventory results",
         "Results of an inventory session.",
         content,
@@ -1204,7 +1204,7 @@ def render_inventory_session_count_page(
         details_open=details_open,
     )
     return render_page(
-        "AI Hackaton Count Inventory",
+        "Count Inventory",
         "Count inventory",
         "Count the assets of an inventory session.",
         content,
@@ -1235,7 +1235,7 @@ def render_inventory_session_finish_page(
         **workspace.build_review(inv_session),
     )
     return render_page(
-        "AI Hackaton Finish Counting",
+        "Finish Counting",
         "Finish counting",
         "Review the results before completing the session.",
         content,
@@ -1277,7 +1277,7 @@ def render_edit_inventory_session_page(
         prefill=prefill,
     )
     return render_page(
-        "AI Hackaton Edit Inventory Session",
+        "Edit Inventory Session",
         "Edit Inventory Session",
         "Update inventory session.",
         content,
@@ -1308,7 +1308,7 @@ def _history(current_email: str, entity_type: str, entity_id: str) -> dict[str, 
 def render_audit_log_page(current_email: str, rows: list[dict[str, object]], **context: object) -> HTMLResponse:
     content = _render_template("audit_log_page.html", rows=rows, **context)
     return render_page(
-        "AI Hackaton Audit Log",
+        "Audit Log",
         "Audit log",
         "Who did what.",
         content,

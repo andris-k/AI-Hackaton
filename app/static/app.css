@@ -223,7 +223,8 @@ strong { font-weight: 600; }
         overflow-x: auto;
     }
     .brand { padding: 0 10px 0 0; }
-    .brand-text span, .nav-section, .nav-spacer { display: none; }
+    /* The app name is too long for the top bar: the logo stands for it. */
+    .brand-text, .nav-section, .nav-spacer { display: none; }
     /* On the narrow top bar the section titles are hidden; a thin line separates the groups. */
     .nav-section.nav-section-divider {
         display: block;

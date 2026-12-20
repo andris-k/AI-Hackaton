@@ -22,7 +22,7 @@ def _platform_admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTML
         return None, render_login_page("Please log in to manage tenants.")
     if not tenant_service.is_platform_admin(user["email"]):
         page = render_page(
-            "AI Hackaton Tenants",
+            "Tenants",
             "Not available",
             "Only platform administrators can manage tenants.",
             '<div class="links"><a href="/dashboard">Back to the dashboard</a></div>',

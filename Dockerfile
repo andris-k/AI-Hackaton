@@ -1,4 +1,4 @@
-# Asset Registry: production image.
+# Fixed assets inventory solution: production image.
 #
 # Everything the app stores (the SQLite databases and uploaded images) lives
 # under /data. Mount a volume there, or it is lost when the container is

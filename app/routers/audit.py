@@ -31,7 +31,7 @@ def audit_log_page(
         return render_login_page("Please log in to view the audit log.")
     if not audit_view.is_admin(str(user["email"])):
         response = render_page(
-            "AI Hackaton Audit Log",
+            "Audit Log",
             "Audit log",
             "Only administrators can view the audit log.",
             '<p style="margin:0">The audit log contains personal data, so it is limited to administrators. '

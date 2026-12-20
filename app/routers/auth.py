@@ -78,7 +78,7 @@ def _users_admin(session_token: str | None) -> tuple[sqlite3.Row | None, HTMLRes
     return require_admin(
         session_token,
         login_message="Please log in to access the users page.",
-        page_title="AI Hackaton Users",
+        page_title="Users",
         denied_message="Only administrators can see and manage user accounts.",
     )
 
@@ -257,7 +257,7 @@ def forgot_password(email: str = Form(...)) -> HTMLResponse:
     </div>
     """
     return render_page(
-        "AI Hackaton Reset Link",
+        "Reset Link",
         "Password reset link",
         "Open the generated link to set a new password.",
         content,
@@ -271,7 +271,7 @@ def forgot_password(email: str = Form(...)) -> HTMLResponse:
 def reset_password_page(token: str) -> HTMLResponse:
     if not auth_service.is_reset_token_valid(token):
         return render_page(
-            "AI Hackaton Reset Password",
+            "Reset Password",
             "Reset link expired",
             "The password reset token is invalid or expired.",
             '<div class="links"><a href="/forgot-password">Request a new reset link</a></div>',
@@ -291,7 +291,7 @@ def reset_password(
     user, error, invalid_token = auth_service.reset_password(token, password, confirm_password)
     if invalid_token:
         return render_page(
-            "AI Hackaton Reset Password",
+            "Reset Password",
             "Reset link expired",
             "The password reset token is invalid or expired.",
             '<div class="links"><a href="/forgot-password">Request a new reset link</a></div>',

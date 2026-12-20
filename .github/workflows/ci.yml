@@ -1,4 +1,4 @@
-# CI/CD for the Asset Registry.
+# CI/CD for the Fixed assets inventory solution.
 #
 # Every push and pull request: run the tests and build the Docker image.
 # A push to master (a merged pull request) that passes the tests also

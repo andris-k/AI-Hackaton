@@ -14,7 +14,9 @@ from app.logging_config import configure_logging, mask_path, start_request_conte
 
 configure_logging()
 
+from app.api import PREFIX as API_PREFIX, api  # noqa: E402
 from app.routers.analytics import router as analytics_router  # noqa: E402
+from app.routers.api_keys import router as api_keys_router  # noqa: E402
 from app.routers.asset_import import router as asset_import_router  # noqa: E402
 from app.routers.audit import router as audit_router  # noqa: E402  (logging is configured first)
 from app.routers.auth import router as auth_router  # noqa: E402
@@ -159,4 +161,7 @@ app.include_router(audit_router)
 app.include_router(organization_router)
 app.include_router(tenants_router)
 app.include_router(analytics_router)
+app.include_router(api_keys_router)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+# The public API: its own app, with its own documentation at /api/v1/docs.
+app.mount(API_PREFIX, api)

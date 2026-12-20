@@ -56,6 +56,7 @@ _ADMINISTRATION_NAV = (
     ("import", "CSV import", "/fixed-assets/import", True),
     ("users", "Users", "/users", True),
     ("organization", "Organization", "/organization", True),
+    ("api-keys", "API keys", "/api-keys", True),
     ("audit", "Audit log", "/audit-log", True),
 )
 
@@ -386,6 +387,43 @@ def render_organization_page(
         message_kind=message_kind,
         current_email=current_email,
         active_nav="organization",
+    )
+
+
+def render_api_keys_page(
+    current_email: str,
+    *,
+    keys: list[object],
+    api_url: str,
+    new_key: dict[str, str] | None = None,
+    form: dict[str, str] | None = None,
+    message: str | None = None,
+    message_kind: str = "info",
+) -> HTMLResponse:
+    def utc_minutes(value: object) -> str:
+        """"2026-12-20T17:35:28+00:00" -> "2026-12-20 17:35 UTC"."""
+        return f"{str(value)[:16].replace('T', ' ')} UTC" if value else ""
+
+    content = _render_template(
+        "api_keys_page.html",
+        keys=[
+            {**dict(key), "created_at": utc_minutes(key["created_at"]), "last_used_at": utc_minutes(key["last_used_at"])}
+            for key in keys
+        ],
+        api_url=api_url,
+        new_key=new_key,
+        form=form or {"name": "", "access": "read"},
+    )
+    return render_page(
+        "API keys",
+        "API keys",
+        "Keys for the public API.",
+        content,
+        width="1080px",
+        message=message,
+        message_kind=message_kind,
+        current_email=current_email,
+        active_nav="api-keys",
     )
 
 

@@ -10,6 +10,10 @@ MIN_PAGE_SIZE = 1
 MAX_PAGE_SIZE = 100
 MAX_TEXT_LEN = 100
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
+# Asset fields whose changes are recorded in the audit log.
+AUDITED_ASSET_FIELDS = (
+    "name", "category", "location", "quantity", "initial_value", "responsible_person", "registration_date",
+)
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 

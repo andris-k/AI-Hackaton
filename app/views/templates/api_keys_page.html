@@ -1,0 +1,88 @@
+<div class="stack">
+    <section class="panel">
+        <div class="page-header">
+            <div>
+                <h2>API keys</h2>
+                <p class="page-context">Let other systems read and change your organization's data through the API.</p>
+            </div>
+            <div class="page-actions">
+                <a href="{{ api_url }}/docs" target="_blank" rel="noopener">API documentation</a>
+            </div>
+        </div>
+
+        {% if new_key %}
+        <section class="section-card new-key" aria-live="polite">
+            <h3>Copy the key “{{ new_key.name }}” now</h3>
+            <p>It is shown only this once. If it gets lost, revoke it and create a new one.</p>
+            <div class="users-filter-row">
+                <input id="new_key" type="text" readonly value="{{ new_key.value }}" class="mono" aria-label="New API key" onfocus="this.select()" />
+                <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('new_key').value).then(() => { this.textContent = 'Copied'; })">Copy</button>
+            </div>
+        </section>
+        {% endif %}
+
+        <section class="section-card">
+            <h3>Create a key</h3>
+            <form method="post" action="/api-keys" class="api-key-form">
+                <div>
+                    <label for="key_name">Name</label>
+                    <input id="key_name" name="name" type="text" maxlength="100" required value="{{ form.name }}" placeholder="e.g. Accounting system" />
+                </div>
+                <div>
+                    <label for="key_access">Access</label>
+                    <select id="key_access" name="access">
+                        <option value="read" {% if form.access != "write" %}selected{% endif %}>Read only</option>
+                        <option value="write" {% if form.access == "write" %}selected{% endif %}>Read and write</option>
+                    </select>
+                </div>
+                <button type="submit">Create key</button>
+            </form>
+            <p class="api-key-help">Name each key after the system that uses it: changes it makes appear under that name in the audit log. Read-only keys suit reporting tools.</p>
+        </section>
+
+        <section class="section-card">
+            <h3>Keys <span class="filter-count">{{ keys | length }}</span></h3>
+            {% if keys %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th style="width: 130px;">Access</th>
+                            <th>Key</th>
+                            <th class="col-created" style="width: 220px;">Created</th>
+                            <th class="col-created" style="width: 160px;">Last used</th>
+                            <th class="action-cell" style="width: 110px;"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for key in keys %}
+                        <tr>
+                            <td>{{ key.name }}</td>
+                            <td>{% if key.access == "write" %}<strong>Read and write</strong>{% else %}Read only{% endif %}</td>
+                            <td class="mono">{{ key.prefix }}…</td>
+                            <td class="col-created">{{ key.created_at }}<span class="asset-sub">{{ key.created_by }}</span></td>
+                            <td class="col-created">{{ key.last_used_at or "Never" }}</td>
+                            <td class="action-cell">
+                                <form method="post" action="/api-keys/{{ key.id }}/revoke"
+                                      data-confirm="Revoke the key “{{ key.name }}”? Systems that use it stop working at once." onsubmit="return confirm(this.dataset.confirm);">
+                                    <button type="submit" class="btn-danger">Revoke</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="api-key-help">No keys yet.</p>
+            {% endif %}
+        </section>
+
+        <section class="section-card">
+            <h3>Using a key</h3>
+            <p class="api-key-help">Send the key in the <code>Authorization</code> header of every request:</p>
+            <pre class="code-sample">curl -H "Authorization: Bearer &lt;key&gt;" {{ api_url }}/fixed-assets</pre>
+        </section>
+    </section>
+</div>

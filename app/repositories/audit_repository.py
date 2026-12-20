@@ -17,6 +17,7 @@ _ENTITY_KEYS = {
     "responsible_person": ("responsible_person", "responsible_person_id"),
     "inventory_session": ("inventory_session", "session_id"),
     "auth": ("user", "user_id"),
+    "api_key": ("api_key", "api_key_id"),
 }
 
 

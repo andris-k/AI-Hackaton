@@ -15,6 +15,7 @@ AREAS: dict[str, str] = {
     "responsible_person": "Responsible persons",
     "inventory_session": "Inventory sessions",
     "tenant": "Organization",
+    "api_key": "API keys",
 }
 
 EVENT_LABELS: dict[str, str] = {
@@ -64,12 +65,14 @@ EVENT_LABELS: dict[str, str] = {
     "tenant.suspended": "Organization suspended",
     "tenant.reactivated": "Organization reactivated",
     "tenant.join_link_renewed": "New join link created",
+    "api_key.created": "API key created",
+    "api_key.revoked": "API key revoked",
 }
 
 _DANGER = {"auth.account_rejected", "auth.account_deactivated", "auth.login_failed", "asset.deleted", "category.deleted", "location.deleted",
-           "responsible_person.deleted", "tenant.suspended", "inventory_session.cancelled", "inventory_session.deleted"}
+           "responsible_person.deleted", "tenant.suspended", "api_key.revoked", "inventory_session.cancelled", "inventory_session.deleted"}
 _SUCCESS = {"auth.account_approved", "asset.created", "asset.imported", "category.created", "location.created",
-            "responsible_person.created", "inventory_session.created", "inventory_session.completed", "auth.registered"}
+            "responsible_person.created", "api_key.created", "inventory_session.created", "inventory_session.completed", "auth.registered"}
 _WARNING = {"inventory_session.reopened", "auth.admin_granted", "auth.admin_revoked", "auth.password_reset_requested", "auth.password_reset_completed"}
 
 _FIELD_LABELS = {
@@ -191,6 +194,8 @@ def _item(row: Any, fields: dict[str, Any], labels: dict[str, str]) -> tuple[str
         if label is None and fields.get("date_from"):
             label = f"{fields['date_from']} – {fields.get('date_to', '')} · {fields.get('responsible_person', '')}"
         return label or f"Session {entity_id[:8]}", None if deleted else f"/inventory-sessions/id/{entity_id}"
+    if entity_type == "api_key":
+        return fields.get("name") or f"API key {entity_id[:8]}", None if event.endswith(".revoked") else "/api-keys"
     # Account events: the user is already shown in the User column.
     return None, None
 

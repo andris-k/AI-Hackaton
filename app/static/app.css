@@ -1549,3 +1549,31 @@ button.show-password:hover { background: var(--accent-soft); }
     .results-bottom { grid-template-columns: minmax(0, 1fr); }
     .results-timeline li { grid-template-columns: 96px 14px minmax(0, 1fr); }
 }
+
+/* ------------------------------------------------------------------ */
+/* API keys                                                            */
+/* ------------------------------------------------------------------ */
+
+.api-key-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px auto;
+    gap: 10px 14px;
+    align-items: end;
+}
+.api-key-help { margin: 10px 0 0; color: var(--muted); }
+.api-key-help code { display: inline; margin: 0; padding: 1px 5px; }
+.new-key { border-color: var(--success-line); background: var(--success-soft); }
+.new-key p { margin: 0 0 10px; }
+.code-sample {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+}
+@media (max-width: 760px) {
+    .api-key-form { grid-template-columns: 1fr; }
+}

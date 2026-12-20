@@ -363,11 +363,15 @@ def initialize_database() -> None:
         # parent table would cascade-delete these rows.
         _create_session_location_tables(connection)
 
+        # Assets from before categories were a table have only the name: give them
+        # a category. Only those: other assets may have the name of a category that
+        # was deleted since, which must not come back.
         distinct_categories = connection.execute(
             """
             SELECT DISTINCT category
             FROM fixed_assets
             WHERE category IS NOT NULL AND trim(category) <> ''
+              AND (category_id IS NULL OR trim(category_id) = '')
             """
         ).fetchall()
         for row in distinct_categories:
